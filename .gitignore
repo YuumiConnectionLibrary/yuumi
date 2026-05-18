@@ -1,0 +1,21 @@
+build/
+vcpkg_installed/
+.vs/
+bin/
+out/
+*.exe
+*.dll
+*.so
+*.dylib
+*.obj
+*.pdb
+
+# Go
+vendor/
+*.test
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
