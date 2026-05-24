@@ -52,4 +52,17 @@ if(YUUMI_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/tester.cp
     message(STATUS "Yuumi test runner enabled.")
 endif()
 
+if(YUUMI_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/path_check.cpp")
+    add_executable(yuumi_path_check tests/cpp/path_check.cpp)
+    target_link_libraries(yuumi_path_check PRIVATE yuumi::cpp)
+
+    if(MSVC)
+        target_compile_options(yuumi_path_check PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(yuumi_path_check PRIVATE -Wall -Wextra -pedantic)
+    endif()
+
+    message(STATUS "Yuumi path-check tool enabled.")
+endif()
+
 message(STATUS "yuumi v${PROJECT_VERSION} configured successfully.")

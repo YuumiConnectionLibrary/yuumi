@@ -2,12 +2,23 @@
 #include <yuumi/types.hpp>
 #include <asio.hpp>
 #include <filesystem>
+#include <string>
+#include <string_view>
 
 #if defined(_WIN32)
 #include <asio/windows/stream_handle.hpp>
 #endif
 
 namespace yuumi {
+
+    inline std::string resolve_transport_address(const std::string& pipe_name) {
+#if defined(_WIN32)
+        return "\\\\.\\pipe\\" + pipe_name;
+#else
+        constexpr std::string_view SOCKET_EXTENSION = ".sock";
+        return (std::filesystem::temp_directory_path() / (pipe_name + std::string(SOCKET_EXTENSION))).string();
+#endif
+    }
 
     /**
      * @brief Gestore del trasporto fisico (Named Pipes/Unix Sockets).
@@ -30,7 +41,7 @@ namespace yuumi {
         Result<> listen(const std::string& pipe_name) {
             try {
 #if defined(_WIN32)
-                std::string full_pipe_path = "\\\\.\\pipe\\" + pipe_name;
+                std::string full_pipe_path = resolve_transport_address(pipe_name);
                 HANDLE hPipe = CreateNamedPipeA(
                     full_pipe_path.c_str(),
                     PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
@@ -43,10 +54,7 @@ namespace yuumi {
                 // Attesa connessione sincrona per semplicità nel bridge
                 ConnectNamedPipe(hPipe, NULL); 
 #else
-                std::string socket_path = pipe_name;
-                if (socket_path.find('/') == std::string::npos) {
-                    socket_path = "/tmp/" + socket_path;
-                }
+                std::string socket_path = resolve_transport_address(pipe_name);
                 std::filesystem::remove(socket_path); // Pulisce socket precedente
                 asio::local::stream_protocol::endpoint ep(socket_path);
                 asio::local::stream_protocol::acceptor acceptor(_socket.get_executor(), ep);

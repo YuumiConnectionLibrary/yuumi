@@ -24,12 +24,34 @@ yuumi/
 ## C++ quick start
 
 ```bash
-cmake -B build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake
-cmake --build build
+cmake --preset linux-clang-debug         # Linux
+cmake --preset macos-clang-debug         # macOS
+cmake --preset windows-msvc-debug        # Windows (PowerShell)
+
+cmake --build --preset linux-clang-debug-build
+cmake --build --preset macos-clang-debug-build
+cmake --build --preset windows-msvc-debug-build
 ```
 
 ## Go quick start
 
 ```bash
 go build ./pkg/yuumi/...
+```
+
+## Local toolchain bootstrap and full verification
+
+**Windows (PowerShell):**
+
+```powershell
+.\scripts\bootstrap.ps1
+.\scripts\verify-all.ps1
+```
+
+**Linux/macOS:**
+
+```bash
+chmod +x ./scripts/bootstrap.sh ./scripts/verify-all.sh
+./scripts/bootstrap.sh
+./scripts/verify-all.sh
 ```

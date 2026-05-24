@@ -1,4 +1,5 @@
 build/
+vcpkg/
 vcpkg_installed/
 .vs/
 bin/
@@ -19,3 +20,6 @@ CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
 Makefile
+
+# Private Copilot instructions
+.github/copilot-instructions.md

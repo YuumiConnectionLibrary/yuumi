@@ -6,12 +6,9 @@ import (
 	"io"
 	"net"
 	"os"
-	"runtime"
-	"strings"
 	"sync"
 	"time"
 
-	winio "github.com/Microsoft/go-winio"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
@@ -25,21 +22,7 @@ type Client struct {
 }
 
 func Connect(pipeName string) (*Client, error) {
-	var conn net.Conn
-	var err error
-
-	if runtime.GOOS == "windows" {
-		address := `\\.\pipe\` + pipeName
-		timeout := 5 * time.Second
-		conn, err = winio.DialPipe(address, &timeout)
-	} else {
-		address := pipeName
-		if !strings.HasPrefix(address, "/") {
-			address = "/tmp/" + address
-		}
-		conn, err = net.DialTimeout("unix", address, 5*time.Second)
-	}
-
+	conn, err := dialTransport(pipeName)
 	if err != nil {
 		return nil, NewError(ErrPipeFailed, fmt.Sprintf("Dial failed: %v", err))
 	}
@@ -99,10 +82,7 @@ func (c *Client) readLoop() {
 }
 
 func (c *Client) performHandshake() error {
-	buf := make([]byte, 12)
-	binary.BigEndian.PutUint32(buf[0:4], 0x59554D49)
-	binary.BigEndian.PutUint32(buf[4:8], ProtocolVersion)
-	binary.BigEndian.PutUint32(buf[8:12], uint32(os.Getpid()))
+	buf := buildHandshakePacket(os.Getpid())
 
 	c.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 	if _, err := c.conn.Write(buf); err != nil {
@@ -148,8 +128,6 @@ func (c *Client) receive() (map[string]interface{}, Channel, error) {
 	length := binary.BigEndian.Uint32(header[0:4])
 	ch := Channel(header[4])
 
-	// Reject frames larger than 16 MB to prevent OOM from malicious/corrupt peers
-	const maxMessageSize = 16 * 1024 * 1024
 	if length > maxMessageSize {
 		return nil, 0, NewError(ErrProtocolViolation, "message too large")
 	}
