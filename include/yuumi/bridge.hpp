@@ -80,9 +80,9 @@ namespace yuumi {
             if (ec) return std::unexpected(Error::ReadError);
 
             if constexpr (std::endian::native == std::endian::little) {
-                h.magic = std::byteswap(h.magic);
+                h.magic   = std::byteswap(h.magic);
                 h.version = std::byteswap(h.version);
-                h.pid = std::byteswap(h.pid);
+                h.pid     = std::byteswap(h.pid);
             }
             
             if (h.magic != 0x59554d49 || h.version != PROTOCOL_VERSION) {
@@ -93,12 +93,20 @@ namespace yuumi {
                 return std::unexpected(Error::PidMismatch);
             }
 
-            uint32_t my_pid = 0; 
-            if constexpr (std::endian::native == std::endian::little) {
-                my_pid = std::byteswap(my_pid);
+            // Select encoding: prefer MsgPack if client supports it, else JSON.
+            const auto caps = h.encoding_caps;
+            if (caps & static_cast<uint8_t>(Encoding::MsgPack)) {
+                _encoding = Encoding::MsgPack;
+            } else if (caps & static_cast<uint8_t>(Encoding::JSON)) {
+                _encoding = Encoding::JSON;
+            } else {
+                return std::unexpected(Error::HandshakeFailed);
             }
-            
-            asio::write(_transport.socket(), asio::buffer(&my_pid, sizeof(uint32_t)), ec);
+
+            // ACK: [1B encoding_selected][3B zeros]
+            uint8_t ack[4] = {static_cast<uint8_t>(_encoding), 0, 0, 0};
+            asio::write(_transport.socket(), asio::buffer(ack, 4), ec);
+            if (ec) return std::unexpected(Error::SendError);
 
             return {};
         }
@@ -137,7 +145,7 @@ namespace yuumi {
 
                 if (ch == Channel::Control) continue;
 
-                if (auto json = Protocol::decode(body)) {
+                if (auto json = Protocol::decode(body, _encoding)) {
                     MessageHandler h;
                     {
                         std::lock_guard<std::mutex> lock(_handler_mutex);
@@ -163,7 +171,7 @@ namespace yuumi {
                 _send_queue.pop();
                 lock.unlock();
 
-                auto packet = Protocol::encode(payload, ch);
+                auto packet = Protocol::encode(payload, ch, _encoding);
                 asio::error_code ec;
                 asio::write(_transport.socket(), asio::buffer(packet), ec);
                 if (ec) {
@@ -182,6 +190,7 @@ namespace yuumi {
 
         asio::io_context _io_context;
         Transport _transport;
+        Encoding _encoding{Encoding::MsgPack};
         std::atomic<bool> _connected{false};
         
         std::mutex _queue_mutex;

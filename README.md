@@ -23,6 +23,16 @@ yuumi/
 
 ## C++ quick start
 
+Set `VCPKG_ROOT` or bootstrap a local vcpkg clone:
+
+```bash
+git clone https://github.com/microsoft/vcpkg vcpkg
+./vcpkg/bootstrap-vcpkg.sh   # Linux / macOS
+.\vcpkg\bootstrap-vcpkg.bat  # Windows
+```
+
+If `VCPKG_ROOT` is not set, CMake automatically tries `./vcpkg`.
+
 ```bash
 cmake --preset linux-clang-debug         # Linux
 cmake --preset macos-clang-debug         # macOS

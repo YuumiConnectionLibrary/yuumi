@@ -12,56 +12,54 @@ namespace yuumi {
 
     /**
      * @brief Gestore del formato dei pacchetti Yuumi.
-     * Header: [Length (4B)][Channel (1B)][Flags (1B)][Payload (NB)]
+     * Header: [Length (4B BE)][Channel (1B)][Flags (1B)][Payload (NB)]
+     * Payload encoding is negotiated at handshake and stored in Bridge._encoding.
      */
     class Protocol {
     public:
-        // Flags per funzionalità avanzate
         enum Flags : uint8_t {
-            None = 0,
-            Compressed = 1 << 0, // Indica se il payload è compresso
-            Encrypted  = 1 << 1  // Per utilizzi futuri
+            None       = 0,
+            Compressed = 1 << 0,
+            Encrypted  = 1 << 1
         };
 
-        /**
-         * @brief Serializza Json -> MessagePack -> Packet.
-         */
-        static std::vector<std::byte> encode(const Json& j, Channel ch = Channel::Command) {
-            auto raw_data = Json::to_msgpack(j);
-            uint32_t length = static_cast<uint32_t>(raw_data.size());
-            uint8_t flags = Flags::None;
+        // Serializes a Json value to a Yuumi frame using the specified encoding.
+        static std::vector<std::byte> encode(const Json& j, Channel ch, Encoding enc = Encoding::MsgPack) {
+            std::vector<uint8_t> raw;
+            if (enc == Encoding::MsgPack) {
+                raw = Json::to_msgpack(j);
+            } else {
+                const std::string s = j.dump();
+                raw.assign(s.begin(), s.end());
+            }
 
-            // Logica di compressione (Placeholder: qui andrebbe la chiamata a LZ4/Zstd)
-            // if (length > 4096) { flags |= Flags::Compressed; ... }
-
-            // Network Order (Big Endian)
+            uint32_t length = static_cast<uint32_t>(raw.size());
+            // BigEndian on the wire
             uint32_t wire_length = (std::endian::native == std::endian::little) ? std::byteswap(length) : length;
 
-            std::vector<std::byte> packet(6 + raw_data.size());
+            std::vector<std::byte> packet(6 + raw.size());
             std::memcpy(packet.data(), &wire_length, 4);
             packet[4] = static_cast<std::byte>(ch);
-            packet[5] = static_cast<std::byte>(flags);
-            std::memcpy(packet.data() + 6, raw_data.data(), raw_data.size());
+            packet[5] = static_cast<std::byte>(Flags::None);
+            std::memcpy(packet.data() + 6, raw.data(), raw.size());
 
             return packet;
         }
 
-        /**
-         * @brief Decodifica un buffer binario in un oggetto JSON.
-         */
-        static Result<Json> decode(std::span<const std::byte> buffer) {
+        // Deserializes a raw frame body to a Json value using the specified encoding.
+        static Result<Json> decode(std::span<const std::byte> buffer, Encoding enc = Encoding::MsgPack) {
             try {
-                // In futuro qui gestiremo il de-framing basato sui flags (es. decompressione)
-                return Json::from_msgpack(buffer);
+                if (enc == Encoding::MsgPack) {
+                    return Json::from_msgpack(buffer);
+                }
+                const std::string s(reinterpret_cast<const char*>(buffer.data()), buffer.size());
+                return Json::parse(s);
             } catch (...) {
                 return std::unexpected(Error::ProtocolViolation);
             }
         }
 
-        /**
-         * @brief Validatore leggero per il JSON in ingresso.
-         * Verifica la presenza dei campi necessari per la logica di business.
-         */
+        // Validates the presence of required keys in a Json object.
         static bool validate_schema(const Json& j, std::initializer_list<std::string_view> required_keys) {
             for (auto key : required_keys) {
                 if (!j.contains(key)) return false;
@@ -70,3 +68,5 @@ namespace yuumi {
         }
     };
 }
+
+/* modificato: 2026-05-24 | encode/decode accettano Encoding param | JSON e MsgPack supportati */

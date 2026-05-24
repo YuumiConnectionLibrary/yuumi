@@ -1,65 +1,41 @@
 #pragma once
 #include <yuumi/types.hpp>
 #include <asio.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <string_view>
 
-#if defined(_WIN32)
-#include <asio/windows/stream_handle.hpp>
-#endif
-
 namespace yuumi {
+    constexpr std::string_view SOCKET_EXTENSION = ".sock";
+    constexpr std::size_t MAX_PIPE_NAME_LENGTH = 64;
 
     inline std::string resolve_transport_address(const std::string& pipe_name) {
-#if defined(_WIN32)
-        return "\\\\.\\pipe\\" + pipe_name;
-#else
-        constexpr std::string_view SOCKET_EXTENSION = ".sock";
-        return (std::filesystem::temp_directory_path() / (pipe_name + std::string(SOCKET_EXTENSION))).string();
-#endif
+        const std::size_t safe_name_length = std::min(pipe_name.size(), MAX_PIPE_NAME_LENGTH);
+        const std::string safe_name = pipe_name.substr(0, safe_name_length);
+        return (std::filesystem::temp_directory_path() / (safe_name + std::string(SOCKET_EXTENSION))).string();
     }
 
     /**
-     * @brief Gestore del trasporto fisico (Named Pipes/Unix Sockets).
+     * @brief Gestore del trasporto fisico (Unix Domain Sockets).
      * Nasconde le differenze tra OS e fornisce un'interfaccia stream uniforme.
      */
     class Transport {
     public:
-#if defined(_WIN32)
-        using SocketType = asio::windows::stream_handle;
-#else
         using SocketType = asio::local::stream_protocol::socket;
-#endif
 
-        explicit Transport(asio::io_context& ctx) : _socket(ctx) {}
+        explicit Transport(asio::io_context& ctx) : _io_ctx(ctx), _socket(ctx) {}
 
         /**
          * @brief Avvia il server nel path specificato.
-         * Su Windows il path sarà convertito in una Named Pipe (es. \\.\pipe\yuumi).
          */
         Result<> listen(const std::string& pipe_name) {
             try {
-#if defined(_WIN32)
-                std::string full_pipe_path = resolve_transport_address(pipe_name);
-                HANDLE hPipe = CreateNamedPipeA(
-                    full_pipe_path.c_str(),
-                    PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
-                    PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
-                    1, 1024 * 16, 1024 * 16, 0, NULL);
-
-                if (hPipe == INVALID_HANDLE_VALUE) return std::unexpected(Error::ConnectionFailed);
-                _socket.assign(hPipe);
-                
-                // Attesa connessione sincrona per semplicità nel bridge
-                ConnectNamedPipe(hPipe, NULL); 
-#else
                 std::string socket_path = resolve_transport_address(pipe_name);
-                std::filesystem::remove(socket_path); // Pulisce socket precedente
-                asio::local::stream_protocol::endpoint ep(socket_path);
-                asio::local::stream_protocol::acceptor acceptor(_socket.get_executor(), ep);
+                std::filesystem::remove(socket_path);
+                asio::local::stream_protocol::endpoint endpoint(socket_path);
+                asio::local::stream_protocol::acceptor acceptor(_io_ctx, endpoint);
                 acceptor.accept(_socket);
-#endif
                 return {};
             } catch (...) {
                 return std::unexpected(Error::ConnectionFailed);
@@ -69,6 +45,9 @@ namespace yuumi {
         SocketType& socket() { return _socket; }
 
     private:
+        asio::io_context& _io_ctx;
         SocketType _socket;
     };
 }
+
+/* modificato: 2026-05-24 | fix DIV-001 + DIV-007 | asio::local su tutte le piattaforme */

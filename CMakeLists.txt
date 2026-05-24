@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.28)
 
-if(DEFINED ENV{VCPKG_ROOT})
-    set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE STRING "")
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+    if(DEFINED ENV{VCPKG_ROOT})
+        set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE STRING "")
+    elseif(EXISTS "${CMAKE_SOURCE_DIR}/vcpkg/scripts/buildsystems/vcpkg.cmake")
+        set(CMAKE_TOOLCHAIN_FILE "${CMAKE_SOURCE_DIR}/vcpkg/scripts/buildsystems/vcpkg.cmake" CACHE STRING "")
+    else()
+        message(FATAL_ERROR "VCPKG_ROOT is not set and no local vcpkg toolchain was found. Set VCPKG_ROOT or clone vcpkg into ${CMAKE_SOURCE_DIR}/vcpkg.")
+    endif()
 endif()
 
 project(yuumi
@@ -23,7 +29,7 @@ add_library(yuumi::cpp ALIAS yuumi_cpp)
 target_compile_features(yuumi_cpp INTERFACE cxx_std_23)
 
 if(WIN32)
-    target_compile_definitions(yuumi_cpp INTERFACE NOMINMAX)
+    target_compile_definitions(yuumi_cpp INTERFACE NOMINMAX _WIN32_WINNT=0x0A00)
 endif()
 
 target_include_directories(yuumi_cpp INTERFACE

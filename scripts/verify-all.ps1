@@ -13,7 +13,7 @@ if (-not $SkipBootstrap) {
 
 Push-Location $Root
 
-cmake --preset windows-msvc-debug
+cmake --fresh --preset windows-msvc-debug
 cmake --build --preset windows-msvc-debug-build
 go build ./pkg/yuumi/...
 go build ./tests/go/path_check

@@ -41,11 +41,23 @@ namespace yuumi {
     template <typename T = void>
     using Result = std::expected<T, Error>;
 
-    struct Handshake {
-        uint32_t magic = 0x59554d49; 
-        uint32_t version = PROTOCOL_VERSION;
-        uint32_t pid = 0;
+    // Encoding negotiated during handshake. Server selects one from client capabilities.
+    enum class Encoding : uint8_t {
+        JSON    = 0x01,
+        MsgPack = 0x02
     };
+
+    // 16-byte handshake sent by the client (BigEndian fields).
+    // Layout: [4B magic][4B version][4B PID][1B encoding_caps][3B reserved]
+    struct Handshake {
+        uint32_t magic    = 0x59554d49;
+        uint32_t version  = PROTOCOL_VERSION;
+        uint32_t pid      = 0;
+        uint8_t  encoding_caps = static_cast<uint8_t>(Encoding::JSON) | static_cast<uint8_t>(Encoding::MsgPack);
+        uint8_t  reserved[3]   = {0, 0, 0};
+    };
+
+    static_assert(sizeof(Handshake) == 16, "Handshake must be exactly 16 bytes");
 
     enum class Channel : uint8_t {
         Control = 0,
@@ -58,7 +70,7 @@ namespace yuumi {
         switch (e) {
             case Error::PidMismatch: return "Security: UI Process ID does not match expectation";
             case Error::HandshakeFailed: return "Handshake: Invalid version or magic number";
-            case Error::ProtocolViolation: return "Protocol: Invalid framing or MessagePack";
+            case Error::ProtocolViolation: return "Protocol: Invalid framing or payload";
             case Error::ConnectionLost: return "Transport: Connection lost unexpectedly";
             default: return "Internal Error";
         }
@@ -69,6 +81,9 @@ namespace yuumi {
  * Yuumi Protocol Definitions:
  * - StatusCode: Univocal status codes for diagnostics (1xx: Info, 2xx: Success, 4xx/5xx: Errors).
  * - Error: Mapping of status codes to bridge error types.
- * - Handshake: Binary structure for initial connection verification (Magic, Version, PID).
+ * - Encoding: Payload encoding negotiated at handshake (JSON or MsgPack).
+ * - Handshake: 16-byte binary structure for initial connection (Magic, Version, PID, EncodingCaps).
  * - Channel: Multiplexing identifiers for different data streams (Control, Command, Log, Data).
+ *
+ * modificato: 2026-05-24 | Handshake esteso a 16B (Opzione A) | aggiunto enum Encoding
  */

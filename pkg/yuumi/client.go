@@ -8,17 +8,16 @@ import (
 	"os"
 	"sync"
 	"time"
-
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 type MessageHandler func(data map[string]interface{}, ch Channel)
 
 type Client struct {
-	conn    net.Conn
-	mu      sync.Mutex
-	handler MessageHandler
-	running bool
+	conn     net.Conn
+	mu       sync.Mutex
+	handler  MessageHandler
+	running  bool
+	encoding Encoding
 }
 
 func Connect(pipeName string) (*Client, error) {
@@ -89,18 +88,29 @@ func (c *Client) performHandshake() error {
 		return NewError(ErrWriteFailed, "Handshake: Write failed")
 	}
 
+	// ACK: [1B encoding_selected][3B zeros]
 	ack := make([]byte, 4)
 	c.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if _, err := io.ReadFull(c.conn, ack); err != nil {
 		return NewError(ErrMagicMismatch, "Handshake: ACK not received")
 	}
 
+	selected := Encoding(ack[0])
+	if selected != EncodingJSON && selected != EncodingMsgPack {
+		return NewError(ErrProtocolViolation, fmt.Sprintf("Handshake: unknown encoding 0x%02x", selected))
+	}
+	c.encoding = selected
+
 	c.conn.SetDeadline(time.Time{})
 	return nil
 }
 
 func (c *Client) Send(data interface{}, ch Channel) error {
-	payload, err := msgpack.Marshal(data)
+	c.mu.Lock()
+	enc := c.encoding
+	c.mu.Unlock()
+
+	payload, err := encodePayload(data, enc)
 	if err != nil {
 		return NewError(ErrInternal, "Serialization failure")
 	}
@@ -137,8 +147,12 @@ func (c *Client) receive() (map[string]interface{}, Channel, error) {
 		return nil, 0, err
 	}
 
-	var data map[string]interface{}
-	if err := msgpack.Unmarshal(body, &data); err != nil {
+	c.mu.Lock()
+	enc := c.encoding
+	c.mu.Unlock()
+
+	data, err := decodePayload(body, enc)
+	if err != nil {
 		return nil, 0, err
 	}
 
@@ -147,10 +161,10 @@ func (c *Client) receive() (map[string]interface{}, Channel, error) {
 
 /*
  * Client: Main IPC component for the Go side.
- * - Connect: Establishes a connection to the C++ server with handshake validation.
+ * - Connect: Establishes a connection to the C++ server with handshake validation and encoding negotiation.
  * - OnMessage: Registers a callback to handle incoming data packets.
  * - Close: Safely shuts down the connection and receiver loop.
- * - performHandshake: Verifies protocol integrity and process identification.
+ * - performHandshake: Verifies protocol integrity, PID, and negotiates payload encoding (JSON or MsgPack).
  * - readLoop: Internal goroutine for background data acquisition and dispatching.
- * - Send/receive: Core methods for framing and (de)serializing MsgPack messages.
+ * - Send/receive: Core methods for framing and (de)serializing payloads using negotiated encoding.
  */

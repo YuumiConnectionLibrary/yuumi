@@ -39,7 +39,7 @@ else
   exit 1
 fi
 
-cmake --preset "$CONFIG_PRESET"
+cmake --fresh --preset "$CONFIG_PRESET"
 cmake --build --preset "$BUILD_PRESET"
 go build ./pkg/yuumi/...
 go build ./tests/go/path_check

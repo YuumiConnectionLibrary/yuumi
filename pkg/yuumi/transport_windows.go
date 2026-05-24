@@ -4,17 +4,18 @@ package yuumi
 
 import (
 	"net"
+	"os"
+	"path/filepath"
 	"time"
-
-	winio "github.com/Microsoft/go-winio"
 )
 
 func dialTransport(pipeName string) (net.Conn, error) {
 	address := ResolveTransportAddress(pipeName)
-	timeout := 5 * time.Second
-	return winio.DialPipe(address, &timeout)
+	return net.DialTimeout("unix", address, 5*time.Second)
 }
 
 func ResolveTransportAddress(pipeName string) string {
-	return `\\.\pipe\` + pipeName
+	return filepath.Join(os.TempDir(), pipeName+".sock")
 }
+
+/* modificato: 2026-05-24 | fix DIV-001 | AF_UNIX Windows allineato a C++ | rimosso go-winio */
