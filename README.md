@@ -1,72 +1,48 @@
 # yuumi
 
-> C++/Go IPC bridge library — named pipe / Unix socket transport with MessagePack framing.
+> Lightweight, language-agnostic IPC library — Unix socket transport with MessagePack/JSON framing.
 
-## Structure
+## Repositories
 
-```
-yuumi/
-├── include/yuumi/   # C++23 header-only library
-├── pkg/yuumi/       # Go client package
-├── tests/cpp/       # C++ integration tests
-├── tests/go/        # Go integration tests
-├── examples/
-│   ├── cpp_server/  # Example C++ server using Bridge
-│   └── go_client/   # Example Go client
-└── docs/
-```
+| Repo | Description | Badge |
+|---|---|---|
+| [yuumi-spec](https://github.com/ilmartotch/yuumi-spec) | Wire protocol specification + test vectors | [![Spec](https://github.com/ilmartotch/yuumi-spec/actions/workflows/validate.yml/badge.svg)](https://github.com/ilmartotch/yuumi-spec/actions/workflows/validate.yml) |
+| [yuumi-go](https://github.com/ilmartotch/yuumi-go) | Go SDK — `go get github.com/ilmartotch/yuumi-go` | [![CI](https://github.com/ilmartotch/yuumi-go/actions/workflows/ci.yml/badge.svg)](https://github.com/ilmartotch/yuumi-go/actions/workflows/ci.yml) |
+| [yuumi-cpp](https://github.com/ilmartotch/yuumi-cpp) | C++23 header-only implementation | [![CI](https://github.com/ilmartotch/yuumi-cpp/actions/workflows/ci.yml/badge.svg)](https://github.com/ilmartotch/yuumi-cpp/actions/workflows/ci.yml) |
 
-## Requirements
+## What is Yuumi?
 
-- **C++**: CMake 3.28+, C++23 compiler (MSVC 19.38+, GCC 13+, Clang 17+), vcpkg
-- **Go**: Go 1.24+
+Yuumi is a minimal IPC protocol for connecting processes written in different languages over Unix domain sockets.
 
-## C++ quick start
+- **Binary framing** — 6-byte header (length + channel), max 16 MiB payload
+- **Encoding negotiation** — JSON or MessagePack, chosen at handshake
+- **Multiplexed channels** — Control, Command, Log, Data
+- **Cross-platform** — Windows (AF_UNIX), Linux, macOS
 
-Set `VCPKG_ROOT` or bootstrap a local vcpkg clone:
+## Wire protocol
 
-```bash
-git clone https://github.com/microsoft/vcpkg vcpkg
-./vcpkg/bootstrap-vcpkg.sh   # Linux / macOS
-.\vcpkg\bootstrap-vcpkg.bat  # Windows
-```
+The protocol is fully documented in [yuumi-spec/PROTOCOL.md](https://github.com/ilmartotch/yuumi-spec/blob/main/PROTOCOL.md) with binary test vectors for conformance testing.
 
-If `VCPKG_ROOT` is not set, CMake automatically tries `./vcpkg`.
+## Quick start (Go)
 
 ```bash
-cmake --preset linux-clang-debug         # Linux
-cmake --preset macos-clang-debug         # macOS
-cmake --preset windows-msvc-debug        # Windows (PowerShell)
-
-cmake --build --preset linux-clang-debug-build
-cmake --build --preset macos-clang-debug-build
-cmake --build --preset windows-msvc-debug-build
+go get github.com/ilmartotch/yuumi-go
 ```
 
-## Go quick start
+```go
+import yuumi "github.com/ilmartotch/yuumi-go"
 
-```bash
-go build ./pkg/yuumi/...
+client, err := yuumi.Connect("my-service")
+if err != nil { log.Fatal(err) }
+defer client.Close()
+
+client.OnMessage(func(data map[string]interface{}, ch yuumi.Channel) {
+    fmt.Println(data)
+})
+client.Listen()
 ```
 
 ## Transport address behavior
 
-- Transport endpoint paths are built under the OS temporary directory (`os.TempDir()` in Go, `std::filesystem::temp_directory_path()` in C++).
-- Logical pipe names are normalized to a maximum of 64 characters before appending `.sock`, ensuring Go/C++ parity for long names.
-
-## Local toolchain bootstrap and full verification
-
-**Windows (PowerShell):**
-
-```powershell
-.\scripts\bootstrap.ps1
-.\scripts\verify-all.ps1
-```
-
-**Linux/macOS:**
-
-```bash
-chmod +x ./scripts/bootstrap.sh ./scripts/verify-all.sh
-./scripts/bootstrap.sh
-./scripts/verify-all.sh
-```
+- Pipe names are normalized to ≤ 64 bytes before resolving to `<os_temp_dir>/<name>.sock`
+- Never hardcodes `/tmp` or `%TEMP%` — uses `os.TempDir()` (Go) / `std::filesystem::temp_directory_path()` (C++)
