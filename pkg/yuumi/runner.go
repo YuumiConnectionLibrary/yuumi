@@ -2,6 +2,7 @@ package yuumi
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,19 +53,19 @@ func (r *Runner) Start(ctx context.Context) error {
 
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
-		r.cmd.Stdout = os.Stdout
-		r.cmd.Stderr = os.Stderr
-	} else {
-		r.cmd.Stdout = logFile
-		r.cmd.Stderr = logFile
+		return fmt.Errorf("open log file %q: %w", logPath, err)
 	}
+	r.cmd.Stdout = logFile
+	r.cmd.Stderr = logFile
 
 	if err := r.cmd.Start(); err != nil {
+		_ = logFile.Close()
 		return err
 	}
 
 	go func() {
 		err := r.cmd.Wait()
+		_ = logFile.Close()
 		if err != nil && r.OnCrash != nil {
 			r.OnCrash(err)
 		}
@@ -76,7 +77,10 @@ func (r *Runner) Start(ctx context.Context) error {
 // Stop sends an interrupt signal to the server process.
 func (r *Runner) Stop() error {
 	if r.cmd != nil && r.cmd.Process != nil {
-		return r.cmd.Process.Signal(os.Interrupt)
+		if err := r.cmd.Process.Signal(os.Interrupt); err != nil {
+			return r.cmd.Process.Kill()
+		}
+		return nil
 	}
 	return nil
 }
@@ -88,5 +92,3 @@ func (r *Runner) GetPID() int {
 	}
 	return 0
 }
-
-/* modificato: 2026-05-24 | fix DIV-006 | runner standalone, rimossi hardcoding Zeri */

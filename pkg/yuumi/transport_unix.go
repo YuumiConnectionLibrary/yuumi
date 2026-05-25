@@ -4,8 +4,6 @@ package yuumi
 
 import (
 	"net"
-	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -15,5 +13,5 @@ func dialTransport(pipeName string) (net.Conn, error) {
 }
 
 func ResolveTransportAddress(pipeName string) string {
-	return filepath.Join(os.TempDir(), pipeName+".sock")
+	return resolveTransportAddress(pipeName)
 }

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 PIPE_NAME="yuumi-bridge"
+LONG_PIPE_NAME="$(printf 'x%.0s' {1..96})"
 SKIP_BOOTSTRAP=0
 
 while [ $# -gt 0 ]; do
@@ -44,15 +45,18 @@ cmake --build --preset "$BUILD_PRESET"
 go build ./pkg/yuumi/...
 go build ./tests/go/path_check
 
-GO_PATH="$(go run ./tests/go/path_check --pipe-name "$PIPE_NAME")"
-CPP_PATH="$("$ROOT/build/$CONFIG_PRESET/yuumi_path_check" "$PIPE_NAME")"
+for CURRENT_PIPE_NAME in "$PIPE_NAME" "$LONG_PIPE_NAME"; do
+  GO_PATH="$(go run ./tests/go/path_check --pipe-name "$CURRENT_PIPE_NAME")"
+  CPP_PATH="$("$ROOT/build/$CONFIG_PRESET/yuumi_path_check" "$CURRENT_PIPE_NAME")"
 
-if [ "$GO_PATH" != "$CPP_PATH" ]; then
-  echo "ERROR: path mismatch for '$PIPE_NAME'" >&2
-  echo "Go : $GO_PATH" >&2
-  echo "C++: $CPP_PATH" >&2
-  exit 1
-fi
+  if [ "$GO_PATH" != "$CPP_PATH" ]; then
+    echo "ERROR: path mismatch for '$CURRENT_PIPE_NAME'" >&2
+    echo "Go : $GO_PATH" >&2
+    echo "C++: $CPP_PATH" >&2
+    exit 1
+  fi
+
+  echo "Path parity OK for '$CURRENT_PIPE_NAME': $GO_PATH"
+done
 
 echo "Verification completed."
-echo "Path parity OK: $GO_PATH"

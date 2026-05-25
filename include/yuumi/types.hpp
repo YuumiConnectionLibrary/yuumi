@@ -84,6 +84,4 @@ namespace yuumi {
  * - Encoding: Payload encoding negotiated at handshake (JSON or MsgPack).
  * - Handshake: 16-byte binary structure for initial connection (Magic, Version, PID, EncodingCaps).
  * - Channel: Multiplexing identifiers for different data streams (Control, Command, Log, Data).
- *
- * modificato: 2026-05-24 | Handshake esteso a 16B (Opzione A) | aggiunto enum Encoding
  */

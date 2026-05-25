@@ -10,11 +10,6 @@ namespace yuumi {
 
     using Json = nlohmann::json;
 
-    /**
-     * @brief Gestore del formato dei pacchetti Yuumi.
-     * Header: [Length (4B BE)][Channel (1B)][Flags (1B)][Payload (NB)]
-     * Payload encoding is negotiated at handshake and stored in Bridge._encoding.
-     */
     class Protocol {
     public:
         enum Flags : uint8_t {
@@ -54,7 +49,7 @@ namespace yuumi {
                 }
                 const std::string s(reinterpret_cast<const char*>(buffer.data()), buffer.size());
                 return Json::parse(s);
-            } catch (...) {
+            } catch (const nlohmann::json::exception&) {
                 return std::unexpected(Error::ProtocolViolation);
             }
         }
@@ -68,5 +63,3 @@ namespace yuumi {
         }
     };
 }
-
-/* modificato: 2026-05-24 | encode/decode accettano Encoding param | JSON e MsgPack supportati */

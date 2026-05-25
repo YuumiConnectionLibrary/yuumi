@@ -85,14 +85,14 @@ func (c *Client) performHandshake() error {
 
 	c.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 	if _, err := c.conn.Write(buf); err != nil {
-		return NewError(ErrWriteFailed, "Handshake: Write failed")
+		return NewError(ErrWriteFailed, fmt.Sprintf("Handshake: write failed: %v", err))
 	}
 
 	// ACK: [1B encoding_selected][3B zeros]
 	ack := make([]byte, 4)
 	c.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if _, err := io.ReadFull(c.conn, ack); err != nil {
-		return NewError(ErrMagicMismatch, "Handshake: ACK not received")
+		return NewError(ErrMagicMismatch, fmt.Sprintf("Handshake: ACK not received: %v", err))
 	}
 
 	selected := Encoding(ack[0])
@@ -112,7 +112,7 @@ func (c *Client) Send(data interface{}, ch Channel) error {
 
 	payload, err := encodePayload(data, enc)
 	if err != nil {
-		return NewError(ErrInternal, "Serialization failure")
+		return NewError(ErrInternal, fmt.Sprintf("Serialization failure: %v", err))
 	}
 
 	c.mu.Lock()
@@ -124,7 +124,7 @@ func (c *Client) Send(data interface{}, ch Channel) error {
 	header[5] = 0
 
 	if _, err := c.conn.Write(append(header, payload...)); err != nil {
-		return NewError(ErrWriteFailed, "Write failure")
+		return NewError(ErrWriteFailed, fmt.Sprintf("Write failure: %v", err))
 	}
 	return nil
 }
@@ -159,9 +159,28 @@ func (c *Client) receive() (map[string]interface{}, Channel, error) {
 	return data, ch, nil
 }
 
+func NewClientFromConn(conn net.Conn, enc Encoding) *Client {
+	return &Client{conn: conn, running: true, encoding: enc}
+}
+
+// Listen starts the background receive loop in a goroutine.
+// Must be called at most once per Client.
+func (c *Client) Listen() {
+	go c.readLoop()
+}
+
+// Receive performs a single synchronous frame read from the connection.
+// The caller is responsible for concurrency safety when mixing Receive with Listen.
+func (c *Client) Receive() (map[string]interface{}, Channel, error) {
+	return c.receive()
+}
+
 /*
  * Client: Main IPC component for the Go side.
  * - Connect: Establishes a connection to the C++ server with handshake validation and encoding negotiation.
+ * - NewClientFromConn: Wraps an existing net.Conn into a Client without dialing or handshake; useful for testing.
+ * - Listen: Starts the background receive loop (goroutine); must be called at most once per Client.
+ * - Receive: Performs one synchronous frame read; intended for callers that drive reads explicitly.
  * - OnMessage: Registers a callback to handle incoming data packets.
  * - Close: Safely shuts down the connection and receiver loop.
  * - performHandshake: Verifies protocol integrity, PID, and negotiates payload encoding (JSON or MsgPack).

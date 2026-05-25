@@ -10,6 +10,9 @@ import (
 const protocolMagic uint32 = 0x59554D49
 const maxMessageSize uint32 = 16 * 1024 * 1024
 
+// MaxMessageSize is the maximum payload size the decoder will accept before rejecting a frame.
+const MaxMessageSize = maxMessageSize
+
 // encodingCaps is the bitmask of encodings this client supports, sent in the handshake.
 // Both JSON and MsgPack are supported; the server picks one.
 const encodingCaps Encoding = EncodingJSON | EncodingMsgPack
@@ -46,5 +49,3 @@ func decodePayload(body []byte, enc Encoding) (map[string]interface{}, error) {
 	err := json.Unmarshal(body, &out)
 	return out, err
 }
-
-/* modificato: 2026-05-24 | handshake esteso a 16B (Opzione A) | encoding negotiation JSON+MsgPack */

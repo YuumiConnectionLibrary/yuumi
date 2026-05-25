@@ -49,6 +49,11 @@ cmake --build --preset windows-msvc-debug-build
 go build ./pkg/yuumi/...
 ```
 
+## Transport address behavior
+
+- Transport endpoint paths are built under the OS temporary directory (`os.TempDir()` in Go, `std::filesystem::temp_directory_path()` in C++).
+- Logical pipe names are normalized to a maximum of 64 characters before appending `.sock`, ensuring Go/C++ parity for long names.
+
 ## Local toolchain bootstrap and full verification
 
 **Windows (PowerShell):**
