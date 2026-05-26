@@ -5,87 +5,40 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-
-  # ── Job 1: Go tests and vet ────────────────────────────────────────────────
-  test-go:
-    name: Go — ${{ matrix.os }}
+  test:
+    name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32
         with:
           go-version: '1.24'
+          cache-dependency-path: go.sum
 
-      - name: Run Go tests
-        run: go test ./tests/go/... -v -timeout 60s
+      - name: Run tests
+        run: go test ./tests/... -v -timeout 60s
 
-      - name: Run Go vet
-        run: go vet ./pkg/yuumi/...
+      - name: Run vet
+        run: go vet ./...
 
-  # ── Job 2: C++23 build via CMake + vcpkg ─────────────────────────────────
-  build-cpp:
-    name: C++ — ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            configure-preset: linux-clang-debug
-            build-preset: linux-clang-debug-build
-          - os: macos-latest
-            configure-preset: macos-clang-debug
-            build-preset: macos-clang-debug-build
-          - os: windows-latest
-            configure-preset: windows-msvc-debug
-            build-preset: windows-msvc-debug-build
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Linux build tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y ninja-build clang
-
-      - name: Install macOS build tools
-        if: runner.os == 'macOS'
-        run: brew install ninja
-
-      - name: Clone vcpkg at baseline
-        shell: bash
-        run: |
-          git clone https://github.com/microsoft/vcpkg vcpkg
-          git -C vcpkg checkout 5370dfcd20a1baff0bd387c9f65eb45839b986cc
-
-      - name: Bootstrap vcpkg (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
-
-      - name: Bootstrap vcpkg (Windows)
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: .\vcpkg\bootstrap-vcpkg.bat
-
-      - name: Cache vcpkg packages
-        uses: actions/cache@v4
-        with:
-          path: vcpkg_installed
-          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-${{ runner.os }}-
-
-      - name: Configure
-        run: cmake --preset ${{ matrix.configure-preset }}
-
-      - name: Build
-        run: cmake --build --preset ${{ matrix.build-preset }}
-
-# creato: 2026-05-25 | CI GitHub Actions | DIV-009
+# creato: 2026-05-25 | CI GitHub Actions | yuumi

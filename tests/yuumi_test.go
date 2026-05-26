@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ilmartotch/YuumiConnectionLib/pkg/yuumi"
+	"github.com/YuumiConnectionLib/yuumi"
 )
 
 // TestHandshakeSuccess verifies that a well-formed handshake is accepted and the server
