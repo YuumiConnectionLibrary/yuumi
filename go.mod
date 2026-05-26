@@ -1,4 +1,4 @@
-module github.com/YuumiConnectionLib/yuumi
+module github.com/YuumiConnectionLibrary/yuumi
 
 go 1.24
 

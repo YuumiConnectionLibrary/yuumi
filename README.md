@@ -1,13 +1,13 @@
 # yuumi
 
-[![CI](https://github.com/YuumiConnectionLib/yuumi/actions/workflows/ci.yml/badge.svg)](https://github.com/YuumiConnectionLib/yuumi/actions/workflows/ci.yml)
+[![CI](https://github.com/YuumiConnectionLibrary/yuumi/actions/workflows/ci.yml/badge.svg)](https://github.com/YuumiConnectionLibrary/yuumi/actions/workflows/ci.yml)
 
-> Go client for the [Yuumi IPC protocol](https://github.com/YuumiConnectionLib/yuumi-spec) — use this when your backend is written in a language other than Go.
+> Go client for the [Yuumi IPC protocol](https://github.com/YuumiConnectionLibrary/yuumi-spec) — use this when your backend is written in a language other than Go.
 
 ## Install
 
 ```bash
-go get github.com/YuumiConnectionLib/yuumi
+go get github.com/YuumiConnectionLibrary/yuumi
 ```
 
 No CGO. No OS-level dependencies. Pure Go.
@@ -15,7 +15,7 @@ No CGO. No OS-level dependencies. Pure Go.
 ## Quick start
 
 ```go
-import yuumi "github.com/YuumiConnectionLib/yuumi"
+import yuumi "github.com/YuumiConnectionLibrary/yuumi"
 
 client, err := yuumi.Connect("my-service")
 if err != nil {
@@ -33,7 +33,7 @@ client.Send(map[string]interface{}{"action": "ping"}, yuumi.ChannelCommand)
 
 ## Wire protocol
 
-See [yuumi-spec](https://github.com/YuumiConnectionLib/yuumi-spec) for the canonical wire format definition.
+See [yuumi-spec](https://github.com/YuumiConnectionLibrary/yuumi-spec) for the canonical wire format definition.
 
 ## Requirements
 
