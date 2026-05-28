@@ -13,8 +13,6 @@ import (
 	"github.com/YuumiConnectionLibrary/yuumi"
 )
 
-// TestHandshakeSuccess verifies that a well-formed handshake is accepted and the server
-// returns a valid encoding ACK.
 func TestHandshakeSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -81,8 +79,6 @@ func TestHandshakeSuccess(t *testing.T) {
 	wg.Wait()
 }
 
-// TestHandshakeWrongMagic verifies that the server rejects a connection with an incorrect
-// magic number by closing without sending an ACK.
 func TestHandshakeWrongMagic(t *testing.T) {
 	t.Parallel()
 
@@ -132,8 +128,6 @@ func TestHandshakeWrongMagic(t *testing.T) {
 	wg.Wait()
 }
 
-// TestFrameEncodeDecodeRoundtrip verifies that a frame written with the expected wire format
-// is correctly decoded by the Client, preserving channel, flags, and payload.
 func TestFrameEncodeDecodeRoundtrip(t *testing.T) {
 	t.Parallel()
 
@@ -181,8 +175,6 @@ func TestFrameEncodeDecodeRoundtrip(t *testing.T) {
 	}
 }
 
-// TestFrameMaxSizeGuard verifies that the decoder rejects frames whose declared length
-// exceeds MaxMessageSize without allocating the oversized buffer.
 func TestFrameMaxSizeGuard(t *testing.T) {
 	t.Parallel()
 
@@ -214,8 +206,6 @@ func TestFrameMaxSizeGuard(t *testing.T) {
 	}
 }
 
-// TestChannelDispatch verifies that a frame sent on ChannelLog is dispatched to the handler
-// with channel=ChannelLog and is not misidentified as ChannelCommand.
 func TestChannelDispatch(t *testing.T) {
 	t.Parallel()
 
@@ -276,3 +266,10 @@ func TestResolveTransportAddressPipeNameLimit(t *testing.T) {
 		t.Fatalf("pipe-name normalization mismatch: got %q, want %q", got, want)
 	}
 }
+
+/*
+ * yuumi_test.go: Integration-style protocol and transport contract tests.
+ * - Verifies handshake acceptance/rejection, frame decode behavior, and channel dispatch.
+ * - Confirms oversized payload guard behavior before body allocation.
+ * - Ensures cross-platform pipe-name normalization remains stable.
+ */

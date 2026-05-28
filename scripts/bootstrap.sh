@@ -13,3 +13,10 @@ assert_command go "Install Go 1.24+."
 
 go version >/dev/null
 echo "Bootstrap completed for yuumi."
+
+: <<'EOF_COMMENT'
+bootstrap.sh: Unix bootstrap for Yuumi.
+- Verifies required CLI tools are available in PATH.
+- Fails fast with installation hints when dependencies are missing.
+- Confirms Go runtime availability before development tasks.
+EOF_COMMENT

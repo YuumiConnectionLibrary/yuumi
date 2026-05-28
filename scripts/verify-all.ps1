@@ -18,3 +18,10 @@ go vet ./...
 Write-Host "Verification completed."
 
 Pop-Location
+
+<#
+ * verify-all.ps1: Windows verification entrypoint.
+ * - Optionally runs bootstrap checks.
+ * - Executes Go test and vet suites from repository root.
+ * - Stops on first failure to preserve CI-style behavior.
+#>

@@ -88,7 +88,6 @@ func (c *Client) performHandshake() error {
 		return NewError(ErrWriteFailed, fmt.Sprintf("Handshake: write failed: %v", err))
 	}
 
-	// ACK: [1B encoding_selected][3B zeros]
 	ack := make([]byte, 4)
 	c.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if _, err := io.ReadFull(c.conn, ack); err != nil {

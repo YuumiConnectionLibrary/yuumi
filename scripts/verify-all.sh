@@ -16,3 +16,10 @@ go test ./... -v -timeout 60s
 go vet ./...
 
 echo "Verification completed."
+
+: <<'EOF_COMMENT'
+verify-all.sh: Unix verification entrypoint.
+- Optionally runs bootstrap checks.
+- Executes Go test and vet suites from repository root.
+- Exits immediately on first failure for CI parity.
+EOF_COMMENT

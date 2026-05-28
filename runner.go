@@ -11,32 +11,22 @@ import (
 const defaultLogFileName = "server.log"
 const defaultPipeFlag = "--yuumi-pipe"
 
-// Runner manages the lifecycle of the C++ server binary.
 type Runner struct {
-	// BinaryPath is the absolute path to the server binary.
 	BinaryPath string
 
-	// PipeName is the socket name passed to the server via PipeFlag.
 	PipeName string
 
-	// LogPath is where the server's stdout/stderr is written.
-	// If empty, defaults to <binary-dir>/server.log.
 	LogPath string
 
-	// PipeFlag is the CLI flag used to pass the pipe name to the server.
-	// If empty, defaults to --yuumi-pipe.
 	PipeFlag string
 
-	// ExtraArgs are additional CLI arguments forwarded to the server binary.
 	ExtraArgs []string
 
-	// OnCrash is called if the server process exits with an error.
 	OnCrash func(error)
 
 	cmd *exec.Cmd
 }
 
-// Start launches the server binary and monitors it in the background.
 func (r *Runner) Start(ctx context.Context) error {
 	pipeFlag := r.PipeFlag
 	if pipeFlag == "" {
@@ -74,7 +64,6 @@ func (r *Runner) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop sends an interrupt signal to the server process.
 func (r *Runner) Stop() error {
 	if r.cmd != nil && r.cmd.Process != nil {
 		if err := r.cmd.Process.Signal(os.Interrupt); err != nil {
@@ -85,10 +74,16 @@ func (r *Runner) Stop() error {
 	return nil
 }
 
-// GetPID returns the PID of the running server process, or 0 if not started.
 func (r *Runner) GetPID() int {
 	if r.cmd != nil && r.cmd.Process != nil {
 		return r.cmd.Process.Pid
 	}
 	return 0
 }
+
+/*
+ * runner.go: Process lifecycle management for the C++ Yuumi server.
+ * - Starts the external server binary with pipe flag wiring and optional extra args.
+ * - Redirects server stdout/stderr to a log file in append mode.
+ * - Stops the process with interrupt semantics and exposes the running PID when available.
+ */

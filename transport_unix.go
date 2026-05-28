@@ -15,3 +15,9 @@ func dialTransport(pipeName string) (net.Conn, error) {
 func ResolveTransportAddress(pipeName string) string {
 	return resolveTransportAddress(pipeName)
 }
+
+/*
+ * transport_unix.go: Non-Windows transport dialer entry points.
+ * - Connects to the resolved Unix domain socket with a bounded timeout.
+ * - Exposes address resolution for callers and tests.
+ */
