@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/YuumiConnectionLibrary/yuumi"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 func TestHandshakeSuccess(t *testing.T) {
@@ -382,8 +383,134 @@ func TestHeartbeatNotDispatchedToMessage(t *testing.T) {
 	}
 }
 
+func TestFrameEncodeDecodeRoundtrip_MsgPack(t *testing.T) {
+	t.Parallel()
+
+	connClient, connServer := net.Pipe()
+	defer connServer.Close()
+
+	client := yuumi.NewClientFromConn(connClient, yuumi.EncodingMsgPack)
+	defer client.Close()
+
+	wantPayload := map[string]interface{}{"key": "value", "num": int64(42)}
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+
+	go func() {
+		defer wg.Done()
+
+		body, err := msgpack.Marshal(wantPayload)
+		if err != nil {
+			t.Errorf("msgpack marshal: %v", err)
+			return
+		}
+		if len(body) == 0 {
+			t.Errorf("msgpack body is empty")
+			return
+		}
+		if body[0] == byte('{') {
+			t.Errorf("msgpack wire payload must not start with '{': got 0x%02x", body[0])
+			return
+		}
+
+		header := make([]byte, 6)
+		binary.BigEndian.PutUint32(header[0:4], uint32(len(body)))
+		header[4] = byte(yuumi.ChannelCommand)
+		header[5] = 0x00
+
+		if _, err := connServer.Write(append(header, body...)); err != nil {
+			t.Errorf("server write: %v", err)
+		}
+	}()
+
+	data, ch, err := client.Receive()
+	wg.Wait()
+
+	if err != nil {
+		t.Fatalf("Receive: %v", err)
+	}
+	if ch != yuumi.ChannelCommand {
+		t.Fatalf("channel mismatch: got %v, want %v", ch, yuumi.ChannelCommand)
+	}
+	if data["key"] != "value" {
+		t.Fatalf("payload key mismatch: got %v, want %q", data["key"], "value")
+	}
+
+	gotNum, ok := toInt64(data["num"])
+	if !ok {
+		t.Fatalf("payload num has unsupported type: %T", data["num"])
+	}
+	if gotNum != 42 {
+		t.Fatalf("payload num mismatch: got %d, want %d", gotNum, int64(42))
+	}
+}
+
+func TestChannelDispatch_MsgPack(t *testing.T) {
+	t.Parallel()
+
+	connClient, connServer := net.Pipe()
+	defer connServer.Close()
+
+	client := yuumi.NewClientFromConn(connClient, yuumi.EncodingMsgPack)
+	defer client.Close()
+
+	var mu sync.Mutex
+	var logReceived bool
+	var commandReceived bool
+	done := make(chan struct{})
+
+	var once sync.Once
+	client.OnMessage(func(data map[string]interface{}, ch yuumi.Channel) {
+		mu.Lock()
+		switch ch {
+		case yuumi.ChannelLog:
+			logReceived = true
+			once.Do(func() { close(done) })
+		case yuumi.ChannelCommand:
+			commandReceived = true
+		}
+		mu.Unlock()
+	})
+
+	client.Listen()
+
+	if err := writeFrameWithEncoding(connServer, map[string]interface{}{"msg": "hello-msgpack"}, yuumi.ChannelLog, yuumi.EncodingMsgPack); err != nil {
+		t.Fatalf("failed to write msgpack frame: %v", err)
+	}
+
+	select {
+	case <-done:
+	case <-time.After(1 * time.Second):
+		t.Fatalf("msgpack ChannelLog frame was not dispatched")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !logReceived {
+		t.Fatalf("frame on ChannelLog was not dispatched with channel=ChannelLog")
+	}
+	if commandReceived {
+		t.Fatalf("frame on ChannelLog was incorrectly dispatched as ChannelCommand")
+	}
+}
+
 func writeFrame(conn net.Conn, payload map[string]interface{}, ch yuumi.Channel) error {
-	body, err := json.Marshal(payload)
+	return writeFrameWithEncoding(conn, payload, ch, yuumi.EncodingJSON)
+}
+
+func writeFrameWithEncoding(conn net.Conn, payload map[string]interface{}, ch yuumi.Channel, enc yuumi.Encoding) error {
+	var (
+		body []byte
+		err  error
+	)
+
+	if enc == yuumi.EncodingMsgPack {
+		body, err = msgpack.Marshal(payload)
+	} else {
+		body, err = json.Marshal(payload)
+	}
+
 	if err != nil {
 		return fmt.Errorf("marshal payload: %w", err)
 	}
@@ -397,6 +524,37 @@ func writeFrame(conn net.Conn, payload map[string]interface{}, ch yuumi.Channel)
 		return fmt.Errorf("write frame: %w", err)
 	}
 	return nil
+}
+
+func toInt64(v interface{}) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int8:
+		return int64(n), true
+	case int16:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case int64:
+		return n, true
+	case uint:
+		return int64(n), true
+	case uint8:
+		return int64(n), true
+	case uint16:
+		return int64(n), true
+	case uint32:
+		return int64(n), true
+	case uint64:
+		return int64(n), true
+	case float32:
+		return int64(n), true
+	case float64:
+		return int64(n), true
+	default:
+		return 0, false
+	}
 }
 
 /*
