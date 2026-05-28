@@ -311,6 +311,94 @@ func TestReconnectPolicyMaxAttempts(t *testing.T) {
 	}
 }
 
+func TestHeartbeatCallback(t *testing.T) {
+	t.Parallel()
+
+	connClient, connServer := net.Pipe()
+	defer connServer.Close()
+
+	client := yuumi.NewClientFromConn(connClient, yuumi.EncodingJSON)
+	defer client.Close()
+
+	heartbeatCh := make(chan int64, 1)
+	client.OnHeartbeat(func(ts int64) {
+		heartbeatCh <- ts
+	})
+
+	client.Listen()
+
+	if err := writeFrame(connServer, map[string]interface{}{"type": "heartbeat", "ts": float64(1717000000)}, yuumi.ChannelControl); err != nil {
+		t.Fatalf("failed to write heartbeat frame: %v", err)
+	}
+
+	select {
+	case ts := <-heartbeatCh:
+		if ts != 1717000000 {
+			t.Fatalf("heartbeat timestamp mismatch: got %d, want %d", ts, int64(1717000000))
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatalf("heartbeat callback not called for ChannelControl heartbeat frame")
+	}
+}
+
+func TestHeartbeatNotDispatchedToMessage(t *testing.T) {
+	t.Parallel()
+
+	connClient, connServer := net.Pipe()
+	defer connServer.Close()
+
+	client := yuumi.NewClientFromConn(connClient, yuumi.EncodingJSON)
+	defer client.Close()
+
+	messageCh := make(chan struct{}, 1)
+	heartbeatCh := make(chan int64, 1)
+
+	client.OnMessage(func(data map[string]interface{}, ch yuumi.Channel) {
+		messageCh <- struct{}{}
+	})
+	client.OnHeartbeat(func(ts int64) {
+		heartbeatCh <- ts
+	})
+
+	client.Listen()
+
+	if err := writeFrame(connServer, map[string]interface{}{"type": "heartbeat", "ts": float64(1717001234)}, yuumi.ChannelControl); err != nil {
+		t.Fatalf("failed to write heartbeat frame: %v", err)
+	}
+
+	select {
+	case ts := <-heartbeatCh:
+		if ts != 1717001234 {
+			t.Fatalf("heartbeat timestamp mismatch: got %d, want %d", ts, int64(1717001234))
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatalf("heartbeat callback not called")
+	}
+
+	select {
+	case <-messageCh:
+		t.Fatalf("heartbeat frame must not be dispatched to OnMessage")
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+func writeFrame(conn net.Conn, payload map[string]interface{}, ch yuumi.Channel) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal payload: %w", err)
+	}
+
+	header := make([]byte, 6)
+	binary.BigEndian.PutUint32(header[0:4], uint32(len(body)))
+	header[4] = byte(ch)
+	header[5] = 0x00
+
+	if _, err := conn.Write(append(header, body...)); err != nil {
+		return fmt.Errorf("write frame: %w", err)
+	}
+	return nil
+}
+
 /*
  * yuumi_test.go: Integration-style protocol and transport contract tests.
  * - Verifies handshake acceptance/rejection, frame decode behavior, and channel dispatch.

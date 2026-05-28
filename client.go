@@ -11,13 +11,15 @@ import (
 )
 
 type MessageHandler func(data map[string]interface{}, ch Channel)
+type HeartbeatHandler func(ts int64)
 
 type Client struct {
-	conn     net.Conn
-	mu       sync.Mutex
-	handler  MessageHandler
-	running  bool
-	encoding Encoding
+	conn             net.Conn
+	mu               sync.Mutex
+	handler          MessageHandler
+	heartbeatHandler HeartbeatHandler
+	running          bool
+	encoding         Encoding
 }
 
 func Connect(pipeName string, policies ...ReconnectPolicy) (*Client, error) {
@@ -51,6 +53,12 @@ func (c *Client) OnMessage(h MessageHandler) {
 	c.handler = h
 }
 
+func (c *Client) OnHeartbeat(fn func(ts int64)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.heartbeatHandler = fn
+}
+
 func (c *Client) Close() error {
 	c.mu.Lock()
 	c.running = false
@@ -78,12 +86,57 @@ func (c *Client) readLoop() {
 		}
 
 		c.mu.Lock()
-		h := c.handler
+		messageHandler := c.handler
+		heartbeatHandler := c.heartbeatHandler
 		c.mu.Unlock()
 
-		if h != nil {
-			h(data, ch)
+		if ch == ChannelControl {
+			if ts, ok := heartbeatTimestamp(data); ok {
+				if heartbeatHandler != nil {
+					heartbeatHandler(ts)
+				}
+				continue
+			}
 		}
+
+		if messageHandler != nil {
+			messageHandler(data, ch)
+		}
+	}
+}
+
+func heartbeatTimestamp(payload map[string]interface{}) (int64, bool) {
+	if payload == nil {
+		return 0, false
+	}
+
+	msgType, ok := payload["type"].(string)
+	if !ok || msgType != "heartbeat" {
+		return 0, false
+	}
+
+	rawTs, ok := payload["ts"]
+	if !ok {
+		return 0, false
+	}
+
+	switch v := rawTs.(type) {
+	case int64:
+		return v, true
+	case int32:
+		return int64(v), true
+	case int:
+		return int64(v), true
+	case uint64:
+		return int64(v), true
+	case uint32:
+		return int64(v), true
+	case uint:
+		return int64(v), true
+	case float64:
+		return int64(v), true
+	default:
+		return 0, false
 	}
 }
 

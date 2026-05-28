@@ -75,5 +75,3 @@ func backoffDelay(attempt int, policy ReconnectPolicy, rng *rand.Rand) time.Dura
 	}
 	return delay
 }
-
-/* creato: 2026-05-28 | reconnect | Fase 3 */

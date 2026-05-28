@@ -1,5 +1,3 @@
-//go:build integration
-
 package yuumi_test
 
 import (
@@ -413,11 +411,6 @@ func encodingName(enc yuumi.Encoding) string {
 		return "msgpack"
 	}
 	return "json"
-}
-
-func dirExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }
 
 func fileExists(path string) bool {
