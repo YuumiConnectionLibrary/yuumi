@@ -20,7 +20,14 @@ type Client struct {
 	encoding Encoding
 }
 
-func Connect(pipeName string) (*Client, error) {
+func Connect(pipeName string, policies ...ReconnectPolicy) (*Client, error) {
+	if policy, ok := selectReconnectPolicy(policies); ok && policy.MaxAttempts > 0 {
+		return connectWithPolicy(pipeName, policy)
+	}
+	return connectOnce(pipeName)
+}
+
+func connectOnce(pipeName string) (*Client, error) {
 	conn, err := dialTransport(pipeName)
 	if err != nil {
 		return nil, NewError(ErrPipeFailed, fmt.Sprintf("Dial failed: %v", err))

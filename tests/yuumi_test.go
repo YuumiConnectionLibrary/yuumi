@@ -3,12 +3,14 @@ package yuumi_test
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/YuumiConnectionLibrary/yuumi"
 )
@@ -264,6 +266,48 @@ func TestResolveTransportAddressPipeNameLimit(t *testing.T) {
 
 	if got != want {
 		t.Fatalf("pipe-name normalization mismatch: got %q, want %q", got, want)
+	}
+}
+
+func TestReconnectPolicyNoRetry(t *testing.T) {
+	t.Parallel()
+
+	pipeName := fmt.Sprintf("yuumi-no-retry-%d", time.Now().UnixNano())
+	start := time.Now()
+
+	_, err := yuumi.Connect(pipeName, yuumi.ReconnectPolicy{
+		MaxAttempts:  0,
+		InitialDelay: 50 * time.Millisecond,
+		MaxDelay:     100 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatalf("expected connect error with MaxAttempts==0, got nil")
+	}
+
+	elapsed := time.Since(start)
+	if elapsed > 120*time.Millisecond {
+		t.Fatalf("MaxAttempts==0 must not retry: elapsed=%s exceeded threshold", elapsed)
+	}
+}
+
+func TestReconnectPolicyMaxAttempts(t *testing.T) {
+	t.Parallel()
+
+	pipeName := fmt.Sprintf("yuumi-max-attempts-%d", time.Now().UnixNano())
+	start := time.Now()
+
+	_, err := yuumi.Connect(pipeName, yuumi.ReconnectPolicy{
+		MaxAttempts:  3,
+		InitialDelay: 20 * time.Millisecond,
+		MaxDelay:     20 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatalf("expected connect error with MaxAttempts=3, got nil")
+	}
+
+	elapsed := time.Since(start)
+	if elapsed < 30*time.Millisecond {
+		t.Fatalf("expected reconnect backoff before failure: elapsed=%s too short", elapsed)
 	}
 }
 
