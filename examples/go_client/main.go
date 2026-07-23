@@ -5,91 +5,57 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"sync"
 	"time"
 
 	yuumi "github.com/YuumiConnectionLibrary/yuumi"
 )
 
-const (
-	pipeName       = "my-service"
-	connectTimeout = 10 * time.Second
-)
-
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./examples/go_client <path-to-cpp-server-binary>")
+	if len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: go run ./examples/go_client <endpoint-name> <token>")
 		os.Exit(1)
 	}
 
-	runner := &yuumi.Runner{
-		BinaryPath: os.Args[1],
-		PipeName:   pipeName,
-	}
-
-	if err := runner.Start(context.Background()); err != nil {
-		fmt.Fprintf(os.Stderr, "runner start failed: %v\n", err)
-		os.Exit(1)
-	}
-
-	client, err := connectWithRetry(pipeName, connectTimeout)
+	client, err := yuumi.Connect(os.Args[1], yuumi.Token(os.Args[2]))
 	if err != nil {
-		_ = runner.Stop()
 		fmt.Fprintf(os.Stderr, "connect failed: %v\n", err)
 		os.Exit(1)
 	}
+	defer client.Close()
 
-	client.OnMessage(func(data map[string]interface{}, ch yuumi.Channel) {
-		fmt.Printf("channel=%d payload=%v\n", ch, data)
+	client.OnError(func(err error) {
+		fmt.Fprintf(os.Stderr, "client error: %v\n", err)
+	})
+	client.OnReconnect(func(sessionID string, epoch uint64) {
+		fmt.Printf("reconnected session=%s epoch=%d\n", sessionID, epoch)
 	})
 
-	ctx, stopSignal := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stopSignal()
-
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
-
-	var shutdownOnce sync.Once
-	shutdown := func() {
-		shutdownOnce.Do(func() {
-			if err := runner.Stop(); err != nil {
-				fmt.Fprintf(os.Stderr, "runner stop failed: %v\n", err)
-			}
-			if err := client.Close(); err != nil {
-				fmt.Fprintf(os.Stderr, "client close failed: %v\n", err)
-			}
-		})
-	}
-	defer shutdown()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case message, ok := <-client.Messages():
+			if !ok {
+				return
+			}
+			fmt.Printf("channel=%d payload=%v\n", message.Channel, message.Data)
 		case <-ticker.C:
-			if err := client.Send(map[string]interface{}{"action": "ping"}, yuumi.ChannelCommand); err != nil {
-				fmt.Fprintf(os.Stderr, "send ping failed: %v\n", err)
+			if err := client.Send(map[string]any{"action": "ping"}, yuumi.ChannelCommand); err != nil {
+				fmt.Fprintf(os.Stderr, "send failed: %v\n", err)
 				return
 			}
 		}
 	}
 }
 
-func connectWithRetry(name string, timeout time.Duration) (*yuumi.Client, error) {
-	deadline := time.Now().Add(timeout)
-	var lastErr error
-
-	for {
-		client, err := yuumi.Connect(name)
-		if err == nil {
-			return client, nil
-		}
-
-		lastErr = err
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("unable to connect to %q before timeout: %w", name, lastErr)
-		}
-
-		time.Sleep(200 * time.Millisecond)
-	}
-}
+/*
+ * examples/go_client/main.go: Minimal Go shell using the prescribed Client API.
+ * - Receives the application-owned endpoint name and token instead of inventing discovery policy.
+ * - Consumes unsolicited traffic through Messages and sends fire-and-forget commands unchanged.
+ * - Observes reconnect and error events without taking ownership of engine lifecycle.
+ */

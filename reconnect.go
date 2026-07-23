@@ -18,60 +18,48 @@ const (
 	reconnectJitterPercent       = 0.10
 )
 
-func selectReconnectPolicy(policies []ReconnectPolicy) (ReconnectPolicy, bool) {
-	if len(policies) == 0 {
-		return ReconnectPolicy{}, false
+func normalizeReconnectPolicy(policy ReconnectPolicy) (ReconnectPolicy, error) {
+	if policy.MaxAttempts < 0 {
+		return ReconnectPolicy{}, &ConfigurationError{Field: "Reconnect.MaxAttempts", Message: "must not be negative"}
 	}
-
-	p := policies[0]
-	if p.InitialDelay <= 0 {
-		p.InitialDelay = defaultReconnectInitialDelay
+	if policy.InitialDelay < 0 {
+		return ReconnectPolicy{}, &ConfigurationError{Field: "Reconnect.InitialDelay", Message: "must not be negative"}
 	}
-	if p.MaxDelay <= 0 {
-		p.MaxDelay = defaultReconnectMaxDelay
+	if policy.MaxDelay < 0 {
+		return ReconnectPolicy{}, &ConfigurationError{Field: "Reconnect.MaxDelay", Message: "must not be negative"}
 	}
-	if p.MaxDelay < p.InitialDelay {
-		p.MaxDelay = p.InitialDelay
-	}
-
-	return p, true
-}
-
-func connectWithPolicy(pipeName string, policy ReconnectPolicy) (*Client, error) {
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	var lastErr error
-
-	for attempt := 1; attempt <= policy.MaxAttempts; attempt++ {
-		client, err := connectOnce(pipeName)
-		if err == nil {
-			return client, nil
+	if policy.MaxAttempts == 0 {
+		if policy.InitialDelay != 0 || policy.MaxDelay != 0 {
+			return ReconnectPolicy{}, &ConfigurationError{Field: "Reconnect", Message: "delays require MaxAttempts greater than zero"}
 		}
-		lastErr = err
-
-		if attempt == policy.MaxAttempts {
-			break
-		}
-
-		time.Sleep(backoffDelay(attempt, policy, rng))
+		return policy, nil
 	}
-
-	return nil, lastErr
+	if policy.InitialDelay == 0 {
+		policy.InitialDelay = defaultReconnectInitialDelay
+	}
+	if policy.MaxDelay == 0 {
+		policy.MaxDelay = defaultReconnectMaxDelay
+	}
+	if policy.MaxDelay < policy.InitialDelay {
+		return ReconnectPolicy{}, &ConfigurationError{Field: "Reconnect.MaxDelay", Message: "must be at least InitialDelay"}
+	}
+	return policy, nil
 }
 
 func backoffDelay(attempt int, policy ReconnectPolicy, rng *rand.Rand) time.Duration {
-	expFactor := math.Pow(2, float64(attempt-1))
-	baseDelay := time.Duration(float64(policy.InitialDelay) * expFactor)
-	if baseDelay > policy.MaxDelay {
-		baseDelay = policy.MaxDelay
+	exponent := math.Pow(2, float64(attempt-1))
+	delay := time.Duration(float64(policy.InitialDelay) * exponent)
+	if delay > policy.MaxDelay {
+		delay = policy.MaxDelay
 	}
 
-	jitterMin := 1.0 - reconnectJitterPercent
-	jitterRange := reconnectJitterPercent * 2
-	jitterMultiplier := jitterMin + rng.Float64()*jitterRange
-
-	delay := time.Duration(float64(baseDelay) * jitterMultiplier)
-	if delay < 0 {
-		return 0
-	}
-	return delay
+	multiplier := 1 - reconnectJitterPercent + rng.Float64()*(2*reconnectJitterPercent)
+	return time.Duration(float64(delay) * multiplier)
 }
+
+/*
+ * reconnect.go: Replacement-session retry policy.
+ * - Preserves a zero value that disables reconnection after session loss.
+ * - Validates explicit delays before transport access and applies bounded exponential backoff.
+ * - Adds small jitter so several clients do not retry a shared engine in lockstep.
+ */
