@@ -8,11 +8,26 @@ type HeartbeatOptions struct {
 	Disabled      bool
 }
 
-type ConnectOptions struct {
-	Reconnect      ReconnectPolicy
-	Heartbeat      HeartbeatOptions
-	RequestTimeout time.Duration
-	MessageBuffer  int
+type Config struct {
+	EndpointName string
+	Token        Token
+	Listen       ListenOptions
+}
+
+type ListenOptions struct {
+	Heartbeat            HeartbeatOptions
+	RequestTimeout       time.Duration
+	MessageBuffer        int
+	CallbackBuffer       int
+	ExpectedEnginePID    *uint32
+	SupportedEncodings   []Encoding
+	DisabledCapabilities Capabilities
+}
+
+type normalizedConfig struct {
+	Config
+	encodingMask Encoding
+	capabilities Capabilities
 }
 
 const (
@@ -20,58 +35,81 @@ const (
 	defaultHeartbeatMissThreshold = 3
 	defaultRequestTimeout         = 30 * time.Second
 	defaultMessageBuffer          = 64
+	defaultCallbackBuffer         = 64
 	defaultFragmentTimeout        = 15 * time.Second
 	defaultFragmentLimit          = 16
+	defaultWriteBuffer            = 64
 )
 
-func normalizeConnectOptions(options []ConnectOptions) (ConnectOptions, error) {
-	if len(options) > 1 {
-		return ConnectOptions{}, &ConfigurationError{Field: "options", Message: "at most one ConnectOptions value is allowed"}
+func normalizeConfig(cfg Config) (normalizedConfig, error) {
+	if cfg.Listen.RequestTimeout < 0 {
+		return normalizedConfig{}, &ConfigurationError{Field: "Listen.RequestTimeout", Message: "must not be negative"}
+	}
+	if cfg.Listen.MessageBuffer < 0 {
+		return normalizedConfig{}, &ConfigurationError{Field: "Listen.MessageBuffer", Message: "must not be negative"}
+	}
+	if cfg.Listen.CallbackBuffer < 0 {
+		return normalizedConfig{}, &ConfigurationError{Field: "Listen.CallbackBuffer", Message: "must not be negative"}
+	}
+	if cfg.Listen.Heartbeat.Interval < 0 {
+		return normalizedConfig{}, &ConfigurationError{Field: "Listen.Heartbeat.Interval", Message: "must not be negative"}
+	}
+	if cfg.Listen.Heartbeat.MissThreshold < 0 {
+		return normalizedConfig{}, &ConfigurationError{Field: "Listen.Heartbeat.MissThreshold", Message: "must not be negative"}
+	}
+	if cfg.Listen.DisabledCapabilities&^CapabilityCorrelation != 0 {
+		return normalizedConfig{}, &ConfigurationError{Field: "Listen.DisabledCapabilities", Message: "contains an unimplemented capability"}
 	}
 
-	var normalized ConnectOptions
-	if len(options) == 1 {
-		normalized = options[0]
+	encodings := cfg.Listen.SupportedEncodings
+	encodingMask := Encoding(0)
+	if encodings == nil {
+		encodings = []Encoding{EncodingMsgPack, EncodingJSON}
+	} else if len(encodings) == 0 {
+		return normalizedConfig{}, &ConfigurationError{Field: "Listen.SupportedEncodings", Message: "must not be empty when provided"}
+	}
+	for _, encoding := range encodings {
+		if encoding != EncodingJSON && encoding != EncodingMsgPack {
+			return normalizedConfig{}, &ConfigurationError{Field: "Listen.SupportedEncodings", Message: "contains an unknown encoding"}
+		}
+		if encodingMask&encoding != 0 {
+			return normalizedConfig{}, &ConfigurationError{Field: "Listen.SupportedEncodings", Message: "contains a duplicate encoding"}
+		}
+		encodingMask |= encoding
 	}
 
-	if normalized.RequestTimeout < 0 {
-		return ConnectOptions{}, &ConfigurationError{Field: "RequestTimeout", Message: "must be positive when set"}
+	copyCfg := cfg
+	copyCfg.Listen.SupportedEncodings = append([]Encoding(nil), encodings...)
+	if cfg.Listen.ExpectedEnginePID != nil {
+		pid := *cfg.Listen.ExpectedEnginePID
+		copyCfg.Listen.ExpectedEnginePID = &pid
 	}
-	if normalized.MessageBuffer < 0 {
-		return ConnectOptions{}, &ConfigurationError{Field: "MessageBuffer", Message: "must be greater than zero when set"}
+	if copyCfg.Listen.RequestTimeout == 0 {
+		copyCfg.Listen.RequestTimeout = defaultRequestTimeout
 	}
-	if normalized.Heartbeat.Interval < 0 {
-		return ConnectOptions{}, &ConfigurationError{Field: "Heartbeat.Interval", Message: "must be positive when set"}
+	if copyCfg.Listen.MessageBuffer == 0 {
+		copyCfg.Listen.MessageBuffer = defaultMessageBuffer
 	}
-	if normalized.Heartbeat.MissThreshold < 0 {
-		return ConnectOptions{}, &ConfigurationError{Field: "Heartbeat.MissThreshold", Message: "must be greater than zero when set"}
+	if copyCfg.Listen.CallbackBuffer == 0 {
+		copyCfg.Listen.CallbackBuffer = defaultCallbackBuffer
 	}
-
-	reconnect, err := normalizeReconnectPolicy(normalized.Reconnect)
-	if err != nil {
-		return ConnectOptions{}, err
+	if copyCfg.Listen.Heartbeat.Interval == 0 {
+		copyCfg.Listen.Heartbeat.Interval = defaultHeartbeatInterval
 	}
-	normalized.Reconnect = reconnect
-
-	if normalized.RequestTimeout == 0 {
-		normalized.RequestTimeout = defaultRequestTimeout
-	}
-	if normalized.MessageBuffer == 0 {
-		normalized.MessageBuffer = defaultMessageBuffer
-	}
-	if normalized.Heartbeat.Interval == 0 {
-		normalized.Heartbeat.Interval = defaultHeartbeatInterval
-	}
-	if normalized.Heartbeat.MissThreshold == 0 {
-		normalized.Heartbeat.MissThreshold = defaultHeartbeatMissThreshold
+	if copyCfg.Listen.Heartbeat.MissThreshold == 0 {
+		copyCfg.Listen.Heartbeat.MissThreshold = defaultHeartbeatMissThreshold
 	}
 
-	return normalized, nil
+	return normalizedConfig{
+		Config:       copyCfg,
+		encodingMask: encodingMask,
+		capabilities: CapabilityCorrelation &^ copyCfg.Listen.DisabledCapabilities,
+	}, nil
 }
 
 /*
- * options.go: Go Client API configuration and zero-value normalization.
- * - Keeps heartbeat active by default through HeartbeatOptions.Disabled.
- * - Applies the contract defaults for request timeout and buffered unsolicited messages.
- * - Rejects invalid configuration before endpoint derivation or transport access.
+ * options.go: Frozen Go listener configuration and zero-value normalization.
+ * - Copies caller-owned slices and pointers so construction freezes the effective configuration.
+ * - Defaults heartbeat, request timeout, and both bounded application queues without enabled booleans.
+ * - Converts encoding and capability choices into the exact masks advertised by the handshake.
  */

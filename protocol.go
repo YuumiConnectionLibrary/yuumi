@@ -23,11 +23,15 @@ const (
 const MaxMessageSize = maxMessageSize
 
 func buildHandshakePacket(pid int, capabilities Capabilities) []byte {
+	return buildHandshakeOffer(pid, encodingCaps, capabilities)
+}
+
+func buildHandshakeOffer(pid int, encodings Encoding, capabilities Capabilities) []byte {
 	packet := make([]byte, 16)
 	binary.BigEndian.PutUint32(packet[0:4], protocolMagic)
 	binary.BigEndian.PutUint32(packet[4:8], ProtocolVersion)
 	binary.BigEndian.PutUint32(packet[8:12], uint32(pid))
-	packet[12] = byte(encodingCaps)
+	packet[12] = byte(encodings)
 	putCapabilities(packet[13:16], capabilities)
 	return packet
 }

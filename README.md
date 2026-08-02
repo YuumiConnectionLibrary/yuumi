@@ -2,8 +2,12 @@
 
 [![CI](https://github.com/YuumiConnectionLibrary/yuumi/actions/workflows/ci.yml/badge.svg)](https://github.com/YuumiConnectionLibrary/yuumi/actions/workflows/ci.yml)
 
-Go client SDK for the Yuumi Wire Protocol version 1. The Go process is the shell
-and the only client role; C++, Python, Rust, and TypeScript host logic engines.
+Go client SDK for Yuumi Wire Protocol version 1. Go is the only logical client
+and owns the only listener. C++, Python, Rust, and TypeScript engines connect to
+that listener as dialers.
+
+Yuumi does not start, stop, discover, supervise, or restart an engine process.
+Those decisions and the endpoint token handoff remain application policy.
 
 ## Install
 
@@ -11,15 +15,15 @@ and the only client role; C++, Python, Rust, and TypeScript host logic engines.
 go get github.com/YuumiConnectionLibrary/yuumi
 ```
 
-The SDK uses Unix domain sockets on Linux and macOS and Windows Named Pipes via
-`github.com/Microsoft/go-winio`. It never opens a TCP connection and requires no
-CGO toolchain.
+The SDK uses a Unix domain stream socket on Linux and macOS and a byte-stream
+Windows Named Pipe through `github.com/Microsoft/go-winio`. It never opens TCP
+and requires no CGO toolchain.
 
-## Connect
+## Open the Go listener
 
-The endpoint name and token are application-owned. Generate a token once, pass
-it to the engine through an application-defined mechanism, and use the same
-value when connecting the Go shell.
+The application chooses an endpoint name and distributes the generated token to
+its engine through arguments, environment, configuration, or another explicit
+application mechanism.
 
 ```go
 token, err := yuumi.GenerateToken()
@@ -27,63 +31,100 @@ if err != nil {
     log.Fatal(err)
 }
 
-client, err := yuumi.Connect("my-service", token)
+client, err := yuumi.NewClient(yuumi.Config{
+    EndpointName: "my-service",
+    Token:        token,
+})
 if err != nil {
+    log.Fatal(err)
+}
+
+if err := client.Open(); err != nil {
     log.Fatal(err)
 }
 defer client.Close()
 ```
 
-`Connect` validates both inputs before transport access. The derived address is
-`<os-temp-dir>/yuumi-<name>-<token>.sock` on Linux and macOS and
-`\\.\pipe\yuumi-<name>-<token>` on Windows.
+`NewClient` validates and copies configuration without touching transport or
+starting goroutines. `Open` probes, protects, and opens the platform endpoint,
+then returns as soon as listening is ready. The engine may connect later.
 
-## Inbound traffic
+The canonical addresses are:
 
-The three inbound paths do not overlap:
+- Windows: `\\.\pipe\yuumi-<endpoint-name>-<token>`
+- Linux/macOS: `<os-temp-dir>/yuumi-<sha256-prefix>.sock`
 
-- `Request` receives only the response with its correlation identifier.
-- `Messages` receives only unsolicited application traffic.
-- lifecycle callbacks receive Control and connection events.
+The Unix digest includes both endpoint name and token. The socket has mode
+`0600`; the Windows pipe has a protected current-user DACL and rejects remote
+clients.
+
+## Wait for a session
+
+An accepted connection is only a candidate. Go sends the handshake after
+accepting it and publishes the session only after a valid ACK and mandatory
+session assignment.
 
 ```go
+ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+defer cancel()
+
+session, err := client.WaitConnected(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+log.Printf("session=%s epoch=%d", session.SessionID, session.Epoch)
+```
+
+Invalid candidates are closed without consuming the session slot. Exactly one
+established session is active at a time. After disconnect, the same client
+keeps listening; a later engine receives a new session ID and a strictly higher
+local epoch. No process is launched or restarted.
+
+## Inbound traffic and lifecycle
+
+The inbound paths do not overlap:
+
+- correlated replies go only to `Request`;
+- unsolicited application payloads go only to `Messages`;
+- Control and lifecycle events go only to SDK state and callbacks.
+
+```go
+client.OnConnected(func(session yuumi.SessionView) {
+    log.Printf("connected epoch=%d", session.Epoch)
+})
+client.OnDisconnected(func(event yuumi.DisconnectEvent) {
+    log.Printf("disconnected epoch=%d reason=%s", event.Session.Epoch, event.Reason)
+})
+client.OnHeartbeat(func(event yuumi.HeartbeatEvent) {
+    log.Printf("heartbeat epoch=%d timestamp=%d", event.Session.Epoch, event.Timestamp)
+})
 client.OnError(func(err error) {
     log.Printf("yuumi: %v", err)
 })
-client.OnHeartbeat(func(ts int64) {
-    log.Printf("heartbeat: %d", ts)
-})
-client.OnReconnect(func(sessionID string, epoch uint64) {
-    log.Printf("new session=%s epoch=%d", sessionID, epoch)
-})
 
-go func() {
-    for message := range client.Messages() {
-        log.Printf("channel=%d payload=%v", message.Channel, message.Data)
-    }
-}()
+for message := range client.Messages() {
+    log.Printf("epoch=%d channel=%d payload=%v", message.Epoch, message.Channel, message.Data)
+}
 ```
 
-The message channel is buffered to 64 entries by default. If it fills, the read
-loop continues, drops the new unsolicited message, and reports a
-`MessageDroppedError` through `OnError`.
+Callbacks are serialized and never run on accept or I/O goroutines. Message and
+callback queues are bounded. A full queue is a terminal backpressure error for
+that session: accepted events keep their order, pending requests fail, the
+session closes, and the client returns to listening.
 
-## Fire-and-forget and request/response
+## Send and request
 
-`Send` remains the uncorrelated, fire-and-forget path:
+`Send` is an uncorrelated write on the client-output Command or Data channel:
 
 ```go
 err := client.Send(map[string]any{"action": "refresh"}, yuumi.ChannelCommand)
 ```
 
-`Request` requires negotiated `CapabilityCorrelation` and fails before writing
-when the engine did not announce it. A context deadline takes precedence over
-the configured default timeout.
+`Request` requires negotiated `CapabilityCorrelation`. A context deadline takes
+precedence over the configured request timeout. Requests are never retried on a
+replacement session.
 
 ```go
-ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-defer cancel()
-
 data, channel, err := client.Request(
     ctx,
     map[string]any{"action": "load"},
@@ -91,8 +132,8 @@ data, channel, err := client.Request(
 )
 ```
 
-Use `Decode` to convert objects, arrays, or scalar wire values into application
-types without depending on the negotiated encoding:
+Use `Decode` to convert a decoded JSON or MessagePack value into an application
+type without requiring a payload envelope:
 
 ```go
 var response LoadResponse
@@ -104,46 +145,45 @@ if err := yuumi.Decode(data, &response); err != nil {
 ## Options
 
 ```go
-client, err := yuumi.Connect("my-service", token, yuumi.ConnectOptions{
-    Reconnect: yuumi.ReconnectPolicy{
-        MaxAttempts:  5,
-        InitialDelay: 100 * time.Millisecond,
-        MaxDelay:     2 * time.Second,
+client, err := yuumi.NewClient(yuumi.Config{
+    EndpointName: "my-service",
+    Token:        token,
+    Listen: yuumi.ListenOptions{
+        Heartbeat: yuumi.HeartbeatOptions{
+            Interval:      30 * time.Second,
+            MissThreshold: 3,
+            Disabled:      false,
+        },
+        RequestTimeout: 30 * time.Second,
+        MessageBuffer:  64,
+        CallbackBuffer: 64,
     },
-    Heartbeat: yuumi.HeartbeatOptions{
-        Interval:      30 * time.Second,
-        MissThreshold: 3,
-        Disabled:      false,
-    },
-    RequestTimeout: 30 * time.Second,
-    MessageBuffer:  64,
 })
 ```
 
-The zero value is usable: heartbeat is active, request timeout is 30 seconds,
-the message buffer is 64, and automatic reconnection is disabled. A successful
-replacement connection is a new session: pending requests fail with
-`SessionLostError`, fragment state is discarded, and `Epoch` increments.
+Optional fields have useful zero values: heartbeat is enabled, timeouts use the
+contract defaults, both application queues have capacity 64, both encodings are
+offered, correlation is advertised, and no expected engine PID check is added.
+
+## Close
+
+`Close` is permanent and idempotent. It unblocks accept, candidate handshake,
+session I/O, `WaitConnected`, and pending requests; releases the listener and
+owned endpoint; stops callbacks; and finally closes `Messages`. A closed client
+cannot be reopened.
 
 ## Runner is outside the contract
 
-`Runner` is an optional application convenience for launching an arbitrary
-engine command. It is not part of the Yuumi Client API or Wire Protocol. Engine
-SDKs do not need an equivalent, and endpoint flags, restart policy, token
-handoff, and shutdown decisions remain application responsibilities.
-
-```go
-runner := &yuumi.Runner{
-    BinaryPath: "./my-engine",
-    Args:       []string{"--application-defined-flag", "value"},
-    OnCrash:    func(err error) { log.Printf("engine exited: %v", err) },
-}
-```
+`Runner` remains an optional application convenience for launching an arbitrary
+command. The Client API never imports or calls it. Using Yuumi does not require
+`Runner`, and restart policy, token handoff, output capture, and shutdown policy
+remain the application's responsibility.
 
 ## Contracts
 
 - [Wire Protocol](https://github.com/YuumiConnectionLibrary/yuumi-spec/blob/dev/PROTOCOL.md)
 - [Go Client API](https://github.com/YuumiConnectionLibrary/yuumi-spec/blob/dev/CLIENT_API.md)
+- [Client Conformance](https://github.com/YuumiConnectionLibrary/yuumi-spec/blob/dev/CLIENT_CONFORMANCE.md)
 
 ## Requirements
 
