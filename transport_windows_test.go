@@ -16,7 +16,8 @@ func dialTestTransport(ctx context.Context, address string) (net.Conn, error) {
 	return winio.DialPipeContext(ctx, address)
 }
 
-func TestWindowsPipeSecurityAndByteStreamConfiguration(t *testing.T) {
+func TestCC003WindowsPipeSecurityAndByteStreamConfiguration(t *testing.T) {
+	markCanonicalCases(t, "CC-003")
 	config, err := windowsPipeConfig()
 	if err != nil {
 		t.Fatalf("windowsPipeConfig: %v", err)

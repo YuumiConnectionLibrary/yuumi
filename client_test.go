@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"os"
 	"sync"
@@ -13,7 +12,8 @@ import (
 	"time"
 )
 
-func TestNewClientValidatesCopiesAndHasNoTransportSideEffects(t *testing.T) {
+func TestCC002ConstructionIsPureTypedAndSnapshotBased(t *testing.T) {
+	markCanonicalCases(t, "CC-002")
 	token := Token("000102030405060708090a0b0c0d0e0f")
 	encodings := []Encoding{EncodingJSON}
 	pid := uint32(os.Getpid())
@@ -47,7 +47,8 @@ func TestNewClientValidatesCopiesAndHasNoTransportSideEffects(t *testing.T) {
 	}
 }
 
-func TestConfigurationAndCanonicalAddressVectors(t *testing.T) {
+func TestCC001ConfigurationAndAddressValidationHaveNoSideEffects(t *testing.T) {
+	markCanonicalCases(t, "CC-001")
 	tests := []struct {
 		name   string
 		token  Token
@@ -91,7 +92,8 @@ func TestConfigurationAndCanonicalAddressVectors(t *testing.T) {
 	}
 }
 
-func TestOpenHandshakeWaitConnectedAndSessionSnapshot(t *testing.T) {
+func TestCC005AndCC008ListeningStateAndExactHandshake(t *testing.T) {
+	markCanonicalCases(t, "CC-005", "CC-008")
 	pid := uint32(os.Getpid())
 	client := newConfiguredTestClient(t, ListenOptions{ExpectedEnginePID: &pid})
 	if _, ok := client.Session(); ok {
@@ -129,7 +131,8 @@ func TestOpenHandshakeWaitConnectedAndSessionSnapshot(t *testing.T) {
 	}
 }
 
-func TestInvalidCandidateThenValidCandidate(t *testing.T) {
+func TestCC006InvalidCandidateDoesNotConsumeSlot(t *testing.T) {
+	markCanonicalCases(t, "CC-006")
 	client := openConfiguredTestClient(t, ListenOptions{})
 	defer client.Close()
 	errorsCh := make(chan error, 2)
@@ -164,7 +167,8 @@ func TestInvalidCandidateThenValidCandidate(t *testing.T) {
 	}
 }
 
-func TestHandshakeRejectsEveryCandidateClass(t *testing.T) {
+func TestCC009EncodingAndCapabilityNegotiationAreExact(t *testing.T) {
+	markCanonicalCases(t, "CC-009")
 	tests := []struct {
 		name       string
 		advertised Capabilities
@@ -245,7 +249,7 @@ func TestHandshakeRejectsEveryCandidateClass(t *testing.T) {
 	}
 }
 
-func TestExpectedEnginePIDMismatchRejectsBeforeHandshake(t *testing.T) {
+func TestCC006PIDMismatchRejectsCandidateBeforeHandshake(t *testing.T) {
 	wrongPID := uint32(0)
 	client := openConfiguredTestClient(t, ListenOptions{ExpectedEnginePID: &wrongPID})
 	defer client.Close()
@@ -269,7 +273,8 @@ func TestExpectedEnginePIDMismatchRejectsBeforeHandshake(t *testing.T) {
 	}
 }
 
-func TestSecondCandidateCannotReplaceEstablishedSession(t *testing.T) {
+func TestCC007ExactlyOneSessionIsEstablished(t *testing.T) {
+	markCanonicalCases(t, "CC-007")
 	client := openConfiguredTestClient(t, ListenOptions{})
 	defer client.Close()
 	first := connectTestEngine(t, client, EncodingJSON, 0, "primary")
@@ -289,7 +294,8 @@ func TestSecondCandidateCannotReplaceEstablishedSession(t *testing.T) {
 	}
 }
 
-func TestDisconnectReturnsToListeningAndReplacesEpoch(t *testing.T) {
+func TestCC014AndCC016DisconnectReplacesEpochWithoutProcessPolicy(t *testing.T) {
+	markCanonicalCases(t, "CC-014", "CC-016")
 	client := openConfiguredTestClient(t, ListenOptions{})
 	defer client.Close()
 	disconnected := make(chan DisconnectEvent, 2)
@@ -321,7 +327,7 @@ func TestDisconnectReturnsToListeningAndReplacesEpoch(t *testing.T) {
 	}
 }
 
-func TestReplacementConnectedCallbackFollowsPriorDisconnected(t *testing.T) {
+func TestCC014ReplacementCallbackFollowsPriorDisconnect(t *testing.T) {
 	client := openConfiguredTestClient(t, ListenOptions{})
 	defer client.Close()
 	connected := make(chan SessionView, 2)
@@ -363,7 +369,8 @@ func TestReplacementConnectedCallbackFollowsPriorDisconnected(t *testing.T) {
 	}
 }
 
-func TestLiveEndpointIsNotReplaced(t *testing.T) {
+func TestCC004LiveEndpointIsNotReplaced(t *testing.T) {
+	markCanonicalCases(t, "CC-004")
 	token := mustToken(t)
 	cfg := Config{EndpointName: "live-endpoint", Token: token}
 	first, err := NewClient(cfg)
@@ -398,7 +405,8 @@ func TestLiveEndpointIsNotReplaced(t *testing.T) {
 	}
 }
 
-func TestMessageBackpressureTerminatesOnlyTheSession(t *testing.T) {
+func TestCC013MessageBackpressureIsTerminalAndObservable(t *testing.T) {
+	markCanonicalCases(t, "CC-013")
 	client := openConfiguredTestClient(t, ListenOptions{MessageBuffer: 1, Heartbeat: HeartbeatOptions{Disabled: true}})
 	defer client.Close()
 	disconnected := make(chan DisconnectEvent, 1)
@@ -434,7 +442,8 @@ func TestMessageBackpressureTerminatesOnlyTheSession(t *testing.T) {
 	}
 }
 
-func TestHeartbeatAndPingProgressWhileCallbackIsSlow(t *testing.T) {
+func TestCC012HeartbeatAndIPCProgressWhileHandlerIsSlow(t *testing.T) {
+	markCanonicalCases(t, "CC-012")
 	client := openConfiguredTestClient(t, ListenOptions{Heartbeat: HeartbeatOptions{Interval: time.Hour}})
 	defer client.Close()
 	entered := make(chan struct{})
@@ -468,7 +477,7 @@ func TestHeartbeatAndPingProgressWhileCallbackIsSlow(t *testing.T) {
 	close(release)
 }
 
-func TestCallbackBackpressureIsTerminalAndOrdered(t *testing.T) {
+func TestCC013CallbackBackpressureIsTerminalAndOrdered(t *testing.T) {
 	client := openConfiguredTestClient(t, ListenOptions{CallbackBuffer: 1, Heartbeat: HeartbeatOptions{Interval: time.Hour}})
 	defer client.Close()
 	entered := make(chan struct{})
@@ -511,7 +520,8 @@ func TestCallbackBackpressureIsTerminalAndOrdered(t *testing.T) {
 	}
 }
 
-func TestConcurrentRequestsAreCorrelatedAndDisconnectFailsPending(t *testing.T) {
+func TestCC011CorrelationAndMessagesRouteWithoutOverlap(t *testing.T) {
+	markCanonicalCases(t, "CC-011")
 	client := openConfiguredTestClient(t, ListenOptions{Heartbeat: HeartbeatOptions{Disabled: true}})
 	defer client.Close()
 	engine := connectTestEngine(t, client, EncodingJSON, CapabilityCorrelation, "requests")
@@ -576,7 +586,8 @@ func TestConcurrentRequestsAreCorrelatedAndDisconnectFailsPending(t *testing.T) 
 	}
 }
 
-func TestCloseUnblocksCandidateWaitsAndIsIdempotent(t *testing.T) {
+func TestCC015CloseIsPermanentIdempotentAndLeakFree(t *testing.T) {
+	markCanonicalCases(t, "CC-015")
 	client := openConfiguredTestClient(t, ListenOptions{})
 	candidate := dialTestEngine(t, client)
 	defer candidate.Close()
@@ -609,7 +620,7 @@ func TestCloseUnblocksCandidateWaitsAndIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestCloseFromCallbackDoesNotDeadlock(t *testing.T) {
+func TestCC015CloseFromCallbackDoesNotDeadlock(t *testing.T) {
 	client := openConfiguredTestClient(t, ListenOptions{})
 	callbackReturned := make(chan error, 1)
 	client.OnConnected(func(SessionView) {
@@ -632,7 +643,8 @@ func TestCloseFromCallbackDoesNotDeadlock(t *testing.T) {
 	}
 }
 
-func TestCallbackPanicIsReportedAsApplicationError(t *testing.T) {
+func TestCC018CallbackPanicIsAStableApplicationError(t *testing.T) {
+	markCanonicalCases(t, "CC-018")
 	client := openConfiguredTestClient(t, ListenOptions{})
 	defer client.Close()
 	errorsCh := make(chan error, 1)
@@ -651,7 +663,7 @@ func TestCallbackPanicIsReportedAsApplicationError(t *testing.T) {
 	}
 }
 
-func TestOpenStateAndDecode(t *testing.T) {
+func TestCC002OpenStateAndDecodeAreTyped(t *testing.T) {
 	client := openConfiguredTestClient(t, ListenOptions{})
 	if err := client.Open(); err == nil {
 		t.Fatal("second Open succeeded")
@@ -671,116 +683,7 @@ func TestOpenStateAndDecode(t *testing.T) {
 	}
 }
 
-func newConfiguredTestClient(t *testing.T, options ListenOptions) *Client {
-	t.Helper()
-	client, err := NewClient(Config{EndpointName: "test", Token: mustToken(t), Listen: options})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-	return client
-}
-
-func openConfiguredTestClient(t *testing.T, options ListenOptions) *Client {
-	t.Helper()
-	client := newConfiguredTestClient(t, options)
-	if err := client.Open(); err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	return client
-}
-
-func mustToken(t *testing.T) Token {
-	t.Helper()
-	token, err := GenerateToken()
-	if err != nil {
-		t.Fatalf("GenerateToken: %v", err)
-	}
-	return token
-}
-
-func dialTestEngine(t *testing.T, client *Client) net.Conn {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	conn, err := dialTestTransport(ctx, client.address)
-	if err != nil {
-		t.Fatalf("dial listener: %v", err)
-	}
-	return conn
-}
-
-func connectTestEngine(t *testing.T, client *Client, encoding Encoding, capabilities Capabilities, sessionID string) net.Conn {
-	t.Helper()
-	conn := dialTestEngine(t, client)
-	if _, err := engineHandshake(conn, encoding, capabilities, sessionID); err != nil {
-		_ = conn.Close()
-		t.Fatalf("engine handshake: %v", err)
-	}
-	return conn
-}
-
-func engineHandshake(conn net.Conn, encoding Encoding, capabilities Capabilities, sessionID string) ([]byte, error) {
-	handshake, err := readHandshake(conn)
-	if err != nil {
-		return nil, err
-	}
-	ack := make([]byte, 4)
-	ack[0] = byte(encoding)
-	putCapabilities(ack[1:4], capabilities)
-	if err := writeAll(conn, ack); err != nil {
-		return nil, err
-	}
-	body, err := json.Marshal(map[string]any{"type": "session", "session_id": sessionID})
-	if err != nil {
-		return nil, err
-	}
-	if err := writeRawFrame(conn, body, ChannelControl, 0); err != nil {
-		return nil, err
-	}
-	return handshake, nil
-}
-
-func readHandshake(conn net.Conn) ([]byte, error) {
-	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
-		return nil, err
-	}
-	handshake := make([]byte, 16)
-	_, err := io.ReadFull(conn, handshake)
-	_ = conn.SetReadDeadline(time.Time{})
-	return handshake, err
-}
-
-func waitConnected(t *testing.T, client *Client) SessionView {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	view, err := client.WaitConnected(ctx)
-	if err != nil {
-		t.Fatalf("WaitConnected: %v", err)
-	}
-	return view
-}
-
-func writeJSONFrame(conn net.Conn, data any, channel Channel, flags byte) error {
-	body, err := json.Marshal(data)
-	if err != nil {
-		return err
-	}
-	return writeRawFrame(conn, body, channel, flags)
-}
-
-func readFrameWithTimeout(conn net.Conn) (rawFrame, error) {
-	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
-		return rawFrame{}, err
-	}
-	frame, err := readRawFrame(conn)
-	_ = conn.SetReadDeadline(time.Time{})
-	return frame, err
-}
-
 /*
- * client_test.go: Listener API, admission, isolation, backpressure, correlation, and teardown coverage.
- * - Uses a private in-package engine dialer so no non-Go client surface is introduced.
- * - Exercises real platform transports for every lifecycle test rather than substituting TCP or process policy.
- * - Verifies invalid and additional candidates, replacement epochs, slow callbacks, bounded queues, and pending cleanup.
+ * These client conformance cases use the private engine dialer in
+ * client_testkit_test.go against the real platform listener transport.
  */

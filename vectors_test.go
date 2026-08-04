@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-func TestCanonicalVectorAnnotationsMatchBinary(t *testing.T) {
+func TestCC010CanonicalVectorAnnotationsMatchBinary(t *testing.T) {
+	markCanonicalCases(t, "CC-010")
 	vectorRoot := specVectorRoot(t)
 	annotations, err := filepath.Glob(filepath.Join(vectorRoot, "*.json"))
 	if err != nil {
@@ -57,7 +58,7 @@ func TestCanonicalVectorAnnotationsMatchBinary(t *testing.T) {
 	}
 }
 
-func TestCanonicalHandshakeVectors(t *testing.T) {
+func TestCC008CanonicalHandshakeVectors(t *testing.T) {
 	tests := []struct {
 		name         string
 		capabilities Capabilities
@@ -76,7 +77,7 @@ func TestCanonicalHandshakeVectors(t *testing.T) {
 	}
 }
 
-func TestCanonicalACKVectors(t *testing.T) {
+func TestCC009CanonicalACKVectors(t *testing.T) {
 	tests := []struct {
 		name                   string
 		advertisedCapabilities Capabilities
@@ -108,7 +109,7 @@ func TestCanonicalACKVectors(t *testing.T) {
 	}
 }
 
-func TestCanonicalEmptySessionIsRejected(t *testing.T) {
+func TestCC006CanonicalEmptySessionIsRejected(t *testing.T) {
 	clientConn, engineConn := net.Pipe()
 	defer engineConn.Close()
 	ack := readSpecVector(t, "ack_json.bin")
@@ -127,7 +128,7 @@ func TestCanonicalEmptySessionIsRejected(t *testing.T) {
 	}
 }
 
-func TestCanonicalCorrelatedResponseVector(t *testing.T) {
+func TestCC011CanonicalCorrelatedResponseVector(t *testing.T) {
 	frame := readVectorFrame(t, "frame_correlated_response.bin")
 	message, fragmentID, payload, err := decodeFramePayload(frame, EncodingJSON, CapabilityCorrelation)
 	if err != nil {
@@ -145,7 +146,7 @@ func TestCanonicalCorrelatedResponseVector(t *testing.T) {
 	}
 }
 
-func TestCanonicalCorrelatedFrameRequiresNegotiation(t *testing.T) {
+func TestCC011CanonicalCorrelatedFrameRequiresNegotiation(t *testing.T) {
 	frame := readVectorFrame(t, "frame_correlated_not_negotiated.bin")
 	_, _, _, err := decodeFramePayload(frame, EncodingJSON, 0)
 	var protocolError *Error
@@ -154,7 +155,7 @@ func TestCanonicalCorrelatedFrameRequiresNegotiation(t *testing.T) {
 	}
 }
 
-func TestCanonicalFragmentPrefixOrderAndReassembly(t *testing.T) {
+func TestCC010CanonicalFragmentPrefixOrderAndReassembly(t *testing.T) {
 	client := &Client{
 		fragments:        make(map[uint32]*fragmentState),
 		fragmentChannels: make(map[Channel]uint32),
@@ -183,7 +184,7 @@ func TestCanonicalFragmentPrefixOrderAndReassembly(t *testing.T) {
 	}
 }
 
-func TestCanonicalOversizedFrameRejectedBeforeBodyRead(t *testing.T) {
+func TestCC010CanonicalOversizedFrameRejectedBeforeBodyRead(t *testing.T) {
 	clientConn, engineConn := net.Pipe()
 	defer clientConn.Close()
 	defer engineConn.Close()
@@ -197,7 +198,7 @@ func TestCanonicalOversizedFrameRejectedBeforeBodyRead(t *testing.T) {
 	}
 }
 
-func TestCanonicalControlPingProducesPong(t *testing.T) {
+func TestCC010CanonicalControlPingProducesPong(t *testing.T) {
 	client := openConfiguredTestClient(t, ListenOptions{Heartbeat: HeartbeatOptions{Disabled: true}})
 	defer client.Close()
 	engineConn := connectTestEngine(t, client, EncodingMsgPack, 0, "vector-ping")
@@ -222,7 +223,7 @@ func TestCanonicalControlPingProducesPong(t *testing.T) {
 	}
 }
 
-func TestCanonicalControlErrorIsTerminalAndTyped(t *testing.T) {
+func TestCC018CanonicalControlErrorIsTerminalAndTyped(t *testing.T) {
 	client := openConfiguredTestClient(t, ListenOptions{Heartbeat: HeartbeatOptions{Disabled: true}})
 	defer client.Close()
 	engineConn := connectTestEngine(t, client, EncodingJSON, 0, "vector-error")
@@ -255,7 +256,8 @@ func TestCanonicalControlErrorIsTerminalAndTyped(t *testing.T) {
 	}
 }
 
-func TestCanonicalCommandRemainsFireAndForget(t *testing.T) {
+func TestCC010AndCC017CanonicalOpaqueCommandRemainsFireAndForget(t *testing.T) {
+	markCanonicalCases(t, "CC-017")
 	client := openConfiguredTestClient(t, ListenOptions{Heartbeat: HeartbeatOptions{Disabled: true}})
 	defer client.Close()
 	engineConn := connectTestEngine(t, client, EncodingJSON, CapabilityCorrelation, "vector-command")

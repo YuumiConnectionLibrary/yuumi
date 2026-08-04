@@ -14,7 +14,7 @@ func dialTestTransport(ctx context.Context, address string) (net.Conn, error) {
 	return dialer.DialContext(ctx, "unix", address)
 }
 
-func TestUnixSocketSecurityStaleCleanupAndOwnedCleanup(t *testing.T) {
+func TestCC003AndCC004UnixSecurityStaleAndOwnedCleanup(t *testing.T) {
 	client := newConfiguredTestClient(t, ListenOptions{})
 	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: client.address, Net: "unix"})
 	if err != nil {
