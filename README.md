@@ -185,6 +185,22 @@ remain the application's responsibility.
 - [Go Client API](https://github.com/YuumiConnectionLibrary/yuumi-spec/blob/dev/CLIENT_API.md)
 - [Client Conformance](https://github.com/YuumiConnectionLibrary/yuumi-spec/blob/dev/CLIENT_CONFORMANCE.md)
 
+## Cross-SDK integration
+
+The file interop_test.go is a build-tagged, package-level test driver used only
+by the four engine repositories. It runs one shared scenario set against a real
+engine process: negotiation, opaque and correlated traffic, fragmented and
+maximum payloads, oversized rejection, heartbeat progress, backpressure, both
+disconnect directions, explicit reconnect, stale authority, timeout, fragment
+expiry, responder reuse, and endpoint/process cleanup.
+
+The engine adapters set YUUMI_INTEROP_COMMAND and invoke:
+
+    go test -tags=interop -run ^TestGoEngineInterop$ -count=1 -timeout 150s
+
+Running the tagged test without a real engine command fails; it never reports a
+skip. Ordinary go test ./... remains the standalone Client conformance suite.
+
 ## Requirements
 
 - Go 1.24+
