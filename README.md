@@ -201,7 +201,10 @@ The engine adapters set YUUMI_INTEROP_COMMAND and invoke:
 Running the tagged test without a real engine command fails; it never reports a
 skip. Ordinary go test ./... remains the standalone Client conformance suite.
 
+The required CI matrix, immutable spec pin, artifacts, timeout, cleanup, and
+local equivalents are documented in [`CI.md`](CI.md).
+
 ## Requirements
 
-- Go 1.24+
+- Go 1.26+
 - Linux, macOS, or Windows

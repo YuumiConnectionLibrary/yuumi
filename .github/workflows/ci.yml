@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, dev]
   pull_request:
-    branches: [main]
+    branches: [master, dev]
   workflow_dispatch:
 
 permissions:
@@ -14,44 +14,113 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  YUUMI_SPEC_SHA: 45729f1075ec5afcd9fd811db944385d6672eec3
+  PYTHON_VERSION: 3.x
+  GO_VERSION: stable
+
 jobs:
-  test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-
+  verify-spec:
+    name: Pinned spec
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Checkout canonical protocol vectors
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check out pinned specification
+        uses: actions/checkout@v6
         with:
           repository: YuumiConnectionLibrary/yuumi-spec
-          ref: dev
+          ref: ${{ env.YUUMI_SPEC_SHA }}
           path: yuumi-spec
           fetch-depth: 1
           persist-credentials: false
-
-      - uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32
+      - name: Set up latest stable Python
+        uses: actions/setup-python@v6
         with:
-          go-version: '1.24'
-          cache-dependency-path: go.sum
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Validate exact spec revision and contract data
+        run: >-
+          python yuumi-spec/conformance/spec_ci.py
+          --spec-sha ${{ env.YUUMI_SPEC_SHA }}
+          --output-dir artifacts/spec
+      - name: Upload spec evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: yuumi-go-spec-${{ env.YUUMI_SPEC_SHA }}
+          path: artifacts/spec
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Run tests
-        run: go test ./... -v -timeout 60s
-
-      - name: Run race detector
-        if: matrix.os == 'ubuntu-latest'
-        run: go test -race ./... -timeout 60s
-
+  test:
+    name: Go ${{ matrix.os }}
+    needs: verify-spec
+    if: always()
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - name: Check out Go SDK
+        uses: actions/checkout@v6
+        with:
+          path: Yuumi
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Check out pinned specification
+        uses: actions/checkout@v6
+        with:
+          repository: YuumiConnectionLibrary/yuumi-spec
+          ref: ${{ env.YUUMI_SPEC_SHA }}
+          path: yuumi-spec
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up latest stable Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Set up latest stable Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
       - name: Run vet
         run: go vet ./...
-
-# creato: 2026-05-25 | CI GitHub Actions | yuumi
+        working-directory: Yuumi
+      - name: Validate package build
+        run: go build ./...
+        working-directory: Yuumi
+      - name: Run race detector
+        if: runner.os == 'Linux'
+        run: go test -race ./... -count=1 -timeout 180s
+        working-directory: Yuumi
+      - name: Run client conformance
+        if: always()
+        run: >-
+          python yuumi-spec/conformance/harness.py
+          --repositories-root .
+          --spec-sha ${{ env.YUUMI_SPEC_SHA }}
+          --platform ${{ runner.os == 'Windows' && 'windows' || runner.os == 'macOS' && 'macos' || 'linux' }}
+          --sdk go
+          --stage conformance
+          --output-dir artifacts/harness
+          --timeout 240
+      - name: Record toolchain and cleanup diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          "spec_sha=$env:YUUMI_SPEC_SHA" | Out-File artifacts/toolchains.txt -Encoding utf8
+          go version 2>&1 | Out-File artifacts/toolchains.txt -Encoding utf8 -Append
+          python --version 2>&1 | Out-File artifacts/toolchains.txt -Encoding utf8 -Append
+          git -C Yuumi rev-parse HEAD | Out-File artifacts/toolchains.txt -Encoding utf8 -Append
+          git -C yuumi-spec rev-parse HEAD | Out-File artifacts/toolchains.txt -Encoding utf8 -Append
+      - name: Upload cell evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: yuumi-go-${{ matrix.os }}-${{ env.YUUMI_SPEC_SHA }}
+          path: artifacts
+          if-no-files-found: error
+          retention-days: 14
